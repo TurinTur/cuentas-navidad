@@ -88,22 +88,45 @@ La suma de todos los saldos es siempre cero. Para cerrar las cuentas, la app emp
 
 ### Ejemplo con los datos precargados
 
-La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para comprobar que todo funciona:
+La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para comprobar que todo funciona. Las bolsas de los tres hermanos tienen 135,00 € cada una: 60,00 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Erik/Elia, Vera/Paula, Angel y Francis se financian con las transferencias de la hoja original.
 
 | Concepto | Importe |
 | --- | ---: |
-| Presupuesto total | 1229,00 € |
+| Presupuesto total | 1345,00 € |
 | Gastado en regalos | 1075,60 € |
-| Restante por gastar | 153,40 € |
-| Total en cuotas (4 cuotas) | 155,00 € |
+| Restante por gastar | 269,40 € |
+| Total en cuotas (10 cuotas) | 425,00 € |
 | Transferencias pagadas | 975,00 € |
 | Transferencias pendientes | 65,00 € |
 | Regalos activos | 15 (más 1 devuelto) |
-| Total a liquidar | 38,00 € |
+| Total a liquidar | 33,00 € |
 
-- **Bolsas activas (8)**: Nene (presupuesto 97,50 €, gasto 137,60 €, restante −40,10 €), Tata (97,50 / 143,00 / −45,50), Vero (94,00 / 135,00 / −41,00), Francis (660 / 660 / 0), Erik/Elia (100 / 0 / 100), Vera/Paula (120 / 0 / 120), Angel (40 / 0 / 40) y Niños de tata (20 / 0 / 20). Mamá no tiene presupuesto ni gasto propio.
-- **Saldos**: Nene +33,00 €, Tata −38,00 €, Vero +5,00 €, Mamá 0,00 €.
-- **Pagos propuestos**: `Tata → Nene: 33,00 €` y `Tata → Vero: 5,00 €`.
+**Presupuesto, gasto y restante por bolsa**
+
+| Bolsa | Presupuesto | Gastado | Restante |
+| --- | ---: | ---: | ---: |
+| Nene | 135,00 € | 137,60 € | −2,60 € |
+| Tata | 135,00 € | 143,00 € | −8,00 € |
+| Vero | 135,00 € | 135,00 € | 0,00 € |
+| Francis | 660,00 € | 660,00 € | 0,00 € |
+| Erik/Elia | 100,00 € | 0,00 € | 100,00 € |
+| Vera/Paula | 120,00 € | 0,00 € | 120,00 € |
+| Angel | 40,00 € | 0,00 € | 40,00 € |
+| Niños de tata | 20,00 € | 0,00 € | 20,00 € |
+
+Mamá no tiene bolsa propia con presupuesto ni gasto.
+
+**Saldos por persona**
+
+| Persona | Desembolso neto | Parte asignada | Deudas directas netas | Saldo |
+| --- | ---: | ---: | ---: | ---: |
+| Nene | 130,60 € | 77,60 € | −20,00 € | **+33,00 €** |
+| Tata | 64,00 € | 83,00 € | +15,00 € | **−4,00 €** |
+| Vero | 701,00 € | 735,00 € | +5,00 € | **−29,00 €** |
+| Mamá | 180,00 € | 180,00 € | 0,00 € | **0,00 €** |
+
+- **Parte asignada**: Nene 77,60 € (37,50 € a Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 83,00 € (37,50 € a Nene + 37,50 € a Vero + 8,00 € de exceso en su bolsa); Vero 75,00 € (37,50 € a Nene + 37,50 € a Tata) más 660,00 € del regalo de Francis que pagó con una transferencia a Nene; Mamá 180,00 € (60,00 € a cada hermano).
+- **Pagos propuestos**: `Vero → Nene: 29,00 €` y `Tata → Nene: 4,00 €` (33,00 € en total).
 - **Deudas directas pendientes** (bolsas sin regalos): `Tata → Vero: 25,00 €` (Erik/Elia), `Nene → Tata: 20,00 €` (Vera/Paula) y `Vero → Tata: 20,00 €` (Vera/Paula).
 
 ---
@@ -111,6 +134,7 @@ La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para c
 ## Datos y privacidad
 
 - Los datos se guardan solo en **este navegador**, bajo la clave `cuentas-navidad:v1` de `localStorage`. No hay servidor, cuentas ni sincronización automática.
+- Si el navegador tenía guardado el ejemplo antiguo sin cambios (4 cuotas), la app lo actualiza automáticamente al ejemplo nuevo (10 cuotas). Si había cambios propios, se conservan; para volver al ejemplo, usa **Restaurar ejemplo**.
 - Si usas otro dispositivo, otro navegador, el modo incógnito o borras los datos de navegación, necesitarás una copia exportada.
 - **Exportar JSON** descarga un archivo como `cuentas-navidad-AAAA-MM-DD.json` con esta forma:
 
@@ -146,7 +170,7 @@ La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para c
 ├── favicon.svg         # Icono de la página
 ├── .nojekyll           # Evita el procesado de Jekyll en GitHub Pages
 ├── tests/
-│   └── engine.test.js  # 17 pruebas del motor con Node
+│   └── engine.test.js  # 18 pruebas del motor con Node
 ├── package.json        # Scripts de pruebas y servidor local (sin dependencias)
 └── README.md
 ```
@@ -160,7 +184,7 @@ No hay paso de compilación ni dependencias externas de JavaScript. Las tipograf
 Requisitos: un navegador moderno y, opcionalmente, Node.js para ejecutar las pruebas.
 
 ```bash
-# Ejecutar las 17 pruebas del motor de cálculo
+# Ejecutar las 18 pruebas del motor de cálculo
 npm test
 # o directamente
 node tests/engine.test.js

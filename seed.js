@@ -1,6 +1,11 @@
 /*
  * Datos de ejemplo basados en la hoja familiar original.
  * Todas las cifras están en euros. Los campos de texto son libres.
+ *
+ * Bolsas de los tres hermanos (Nene, Tata y Vero): cada uno aporta 37,50 €
+ * a la bolsa de cada otro hermano y Mamá aporta 60 € a cada uno (135 € por bolsa).
+ * Erik/Elia, Vera/Paula, Angel y Francis se financian con las transferencias
+ * apuntadas en la hoja original.
  */
 (function (global) {
   'use strict';
@@ -20,9 +25,15 @@
     ],
     quotas: [
       { id: 'q1', giver: 'Mamá', bag: 'Nene', amount: 60, note: '' },
-      { id: 'q2', giver: 'Nene', bag: 'Tata', amount: 37.5, note: '' },
-      { id: 'q3', giver: 'Tata', bag: 'Nene', amount: 37.5, note: '' },
-      { id: 'q4', giver: 'Nene', bag: 'Niños de tata', amount: 20, note: '' }
+      { id: 'q2', giver: 'Mamá', bag: 'Tata', amount: 60, note: '' },
+      { id: 'q3', giver: 'Mamá', bag: 'Vero', amount: 60, note: '' },
+      { id: 'q4', giver: 'Nene', bag: 'Tata', amount: 37.5, note: '' },
+      { id: 'q5', giver: 'Nene', bag: 'Vero', amount: 37.5, note: '' },
+      { id: 'q6', giver: 'Tata', bag: 'Nene', amount: 37.5, note: '' },
+      { id: 'q7', giver: 'Tata', bag: 'Vero', amount: 37.5, note: '' },
+      { id: 'q8', giver: 'Vero', bag: 'Nene', amount: 37.5, note: '' },
+      { id: 'q9', giver: 'Vero', bag: 'Tata', amount: 37.5, note: '' },
+      { id: 'q10', giver: 'Nene', bag: 'Niños de tata', amount: 20, note: '' }
     ],
     gifts: [
       { id: 'g1', bag: 'Francis', buyer: 'Nene', item: 'Insta360 X6', amount: 660, returned: false, note: '' },

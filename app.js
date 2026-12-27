@@ -5,6 +5,13 @@
   var Engine = window.CuentasEngine;
   var SEED = window.SEED_DATA;
   var STORAGE_KEY = 'cuentas-navidad:v1';
+  // Cuotas del ejemplo antiguo (4 cuotas), para actualizar sin perder datos guardados.
+  var LEGACY_SEED_QUOTAS = [
+    { giver: 'Mamá', bag: 'Nene', amount: 60 },
+    { giver: 'Nene', bag: 'Tata', amount: 37.5 },
+    { giver: 'Tata', bag: 'Nene', amount: 37.5 },
+    { giver: 'Nene', bag: 'Niños de tata', amount: 20 }
+  ];
   var VIEWS = ['resumen', 'cuotas', 'regalos', 'transferencias', 'liquidacion', 'datos'];
   var NAV = [
     { id: 'resumen', label: 'Resumen', icon: 'sparkle' },
@@ -247,12 +254,34 @@
     return { version: 1, entities: entities, quotas: quotas, gifts: gifts, transfers: transfers };
   }
 
+  function isLegacySeedQuotas(quotas) {
+    if (!Array.isArray(quotas) || quotas.length !== LEGACY_SEED_QUOTAS.length) return false;
+    var pending = quotas.slice();
+    return LEGACY_SEED_QUOTAS.every(function (legacy) {
+      var index = pending.findIndex(function (q) {
+        return q && typeof q === 'object' &&
+          Engine.nameKey(q.giver) === Engine.nameKey(legacy.giver) &&
+          Engine.nameKey(q.bag) === Engine.nameKey(legacy.bag) &&
+          Engine.toCents(q.amount) === Engine.toCents(legacy.amount);
+      });
+      if (index === -1) return false;
+      pending.splice(index, 1);
+      return true;
+    });
+  }
+
   function loadState() {
     try {
       var stored = window.localStorage.getItem(STORAGE_KEY);
       if (stored) {
         var parsed = JSON.parse(stored);
-        return normalizeState(parsed && parsed.data ? parsed.data : parsed);
+        var raw = parsed && parsed.data ? parsed.data : parsed;
+        // Si el navegador tenía guardado el ejemplo antiguo sin cambios, se actualiza
+        // a las cuotas nuevas. Cualquier estado modificado se respeta tal cual.
+        if (raw && isLegacySeedQuotas(raw.quotas)) {
+          raw = Object.assign({}, raw, { quotas: clone(SEED.quotas) });
+        }
+        return normalizeState(raw);
       }
     } catch (error) {
       window.console && console.warn('No se pudo leer el estado guardado:', error);
@@ -1070,7 +1099,7 @@
                 '<li>Los regalos marcados como devueltos siguen en la lista como historial, pero no suman al gasto ni al presupuesto.</li>' +
                 '<li>Las cuotas de una persona a su propia bolsa cuentan como presupuesto propio y no como aportación externa.</li>' +
               '</ul>' +
-              '<p style="margin-top:12px"><strong>Ejemplo con los datos cargados:</strong> Tata tiene una cuota de 37,50 € para la bolsa de Nene y no la ha pagado mediante ninguna transferencia, así que le debe 37,50 €. Además, Nene compró 113 € en regalos para Tata: Mamá puso 60 €, la cuota de Nene era 37,50 € y la parte propia de Tata era 45,50 € (143 − 60 − 37,50). Como Tata solo compró 30 € para sí, Nene adelantó 15,50 € de más. En total, Tata debe 53 € a Nene. Se compensan con los 20 € que Nene debe a Tata por Vera/Paula: Tata paga 33 € a Nene. Por otro lado, Tata debe 25 € a Vero por Erik/Elia y Vero debe 20 € a Tata por Vera/Paula: Tata paga 5 € a Vero.</p>' +
+              '<p style="margin-top:12px"><strong>Ejemplo con los datos cargados:</strong> las bolsas de Nene, Tata y Vero reciben 135 € cada una: 60 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Nene gastó 137,60 € (2,60 € más que su presupuesto), Tata 143 € (8 € más) y Vero 135 € justos. Con las cuotas cruzadas y su parte propia, la parte asignada es 77,60 € para Nene (37,50 + 37,50 + 2,60), 83 € para Tata (37,50 + 37,50 + 8) y 75 € para Vero (37,50 + 37,50), que además asumió los 660 € del regalo de Francis. Sus desembolsos netos son 130,60 €, 64 € y 701 €, respectivamente. Tras sumar las deudas directas pendientes (Nene −20 €; Tata +15 €; Vero +5 €), los saldos quedan en Nene +33 €, Tata −4 € y Vero −29 €; Mamá queda a cero. La liquidación compensada propone Vero → Nene 29 € y Tata → Nene 4 €.</p>' +
             '</div>' +
           '</details>' +
         '</div>' +
