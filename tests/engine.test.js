@@ -1,0 +1,289 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const engine = require('../engine.js');
+const seed = require('../seed.js');
+
+let passed = 0;
+
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log('OK  ' + name);
+}
+
+function near(actual, expected, message) {
+  assert.equal(actual, expected, message);
+}
+
+function bag(result, name) {
+  const found = result.bagRows.find((b) => b.name === name);
+  assert.ok(found, 'No existe la bolsa ' + name);
+  return found;
+}
+
+function person(result, name) {
+  const found = result.people.find((p) => p.name === name);
+  assert.ok(found, 'No existe la persona ' + name);
+  return found;
+}
+
+function paymentPairs(result) {
+  return result.settlement.payments.map((p) => [p.from, p.to, engine.fromCents(p.cents)]);
+}
+
+test('Datos de ejemplo: totales generales', () => {
+  const r = engine.compute(seed);
+  near(engine.fromCents(r.totals.budgetCents), 1229);
+  near(engine.fromCents(r.totals.spentCents), 1075.6);
+  near(engine.fromCents(r.totals.remainingCents), 153.4);
+  near(engine.fromCents(r.totals.quotasCents), 155);
+  near(engine.fromCents(r.totals.transfersPaidCents), 975);
+  near(engine.fromCents(r.totals.transfersPendingCents), 65);
+  near(r.totals.returnedGifts, 1);
+  near(r.totals.giftsCount, 15);
+  near(r.totals.transfersCount, 11);
+});
+
+test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
+  const r = engine.compute(seed);
+  const expected = {
+    Nene: [97.5, 137.6, -40.1],
+    Tata: [97.5, 143, -45.5],
+    Vero: [94, 135, -41],
+    Francis: [660, 660, 0],
+    'Erik/Elia': [100, 0, 100],
+    'Vera/Paula': [120, 0, 120],
+    Angel: [40, 0, 40],
+    'Niños de tata': [20, 0, 20]
+  };
+  Object.entries(expected).forEach(([name, values]) => {
+    const b = bag(r, name);
+    near(engine.fromCents(b.budgetCents), values[0], name + ' presupuesto');
+    near(engine.fromCents(b.spentCents), values[1], name + ' gasto');
+    near(engine.fromCents(b.remainingCents), values[2], name + ' restante');
+  });
+  const mama = bag(r, 'Mamá');
+  near(mama.active, false);
+});
+
+test('Datos de ejemplo: gasto por comprador', () => {
+  const r = engine.compute(seed);
+  const buyers = Object.fromEntries(r.buyers.map((b) => [b.name, engine.fromCents(b.purchasesCents)]));
+  assert.deepEqual(buyers, { Nene: 882.6, Vero: 69, Tata: 64, 'Mamá': 60 });
+});
+
+test('Datos de ejemplo: saldos y liquidación neta', () => {
+  const r = engine.compute(seed);
+  const balances = Object.fromEntries(r.people.filter((p) => p.balanceCents !== 0)
+    .map((p) => [p.name, engine.fromCents(p.balanceCents)]));
+  assert.deepEqual(balances, { Tata: -38, Nene: 33, Vero: 5 });
+  near(engine.fromCents(r.totals.toSettleCents), 38);
+  assert.deepEqual(paymentPairs(r), [['Tata', 'Nene', 33], ['Tata', 'Vero', 5]]);
+});
+
+test('Datos de ejemplo: cuota de Tata a Nene y adelanto de Nene por Tata', () => {
+  const r = engine.compute(seed);
+  const nene = person(r, 'Nene');
+  const tata = person(r, 'Tata');
+  near(engine.fromCents(nene.netOutlayCents), 130.6);
+  near(engine.fromCents(nene.assignedCents), 77.6);
+  near(engine.fromCents(nene.directAdjustmentCents), -20);
+  near(engine.fromCents(nene.balanceCents), 33);
+  near(engine.fromCents(tata.netOutlayCents), 64);
+  near(engine.fromCents(tata.assignedCents), 117);
+  near(engine.fromCents(tata.directAdjustmentCents), 15);
+  near(engine.fromCents(tata.balanceCents), -38);
+});
+
+test('Regalo devuelto no cuenta en totales ni presupuesto', () => {
+  const state = {
+    entities: ['A', 'B'],
+    quotas: [],
+    gifts: [
+      { id: '1', bag: 'B', buyer: 'A', item: 'Bien', amount: 100, returned: false },
+      { id: '2', bag: 'B', buyer: 'A', item: 'Mal', amount: 50, returned: true }
+    ],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  near(engine.fromCents(r.totals.spentCents), 100);
+  near(engine.fromCents(bag(r, 'B').budgetCents), 100);
+  assert.deepEqual(paymentPairs(r), []);
+});
+
+test('Comprador adelanta y recibe transferencia parcial: solo debe el neto', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Beto'],
+    quotas: [],
+    gifts: [{ id: '1', bag: 'Beto', buyer: 'Ana', item: 'Regalo', amount: 100, returned: false }],
+    transfers: [{ id: 't1', bag: 'Beto', amount: 60, giver: 'Luis', payee: 'Ana', paid: true }]
+  };
+  const r = engine.compute(state);
+  const b = bag(r, 'Beto');
+  near(engine.fromCents(b.budgetCents), 100);
+  near(engine.fromCents(b.remainingCents), 0);
+  assert.deepEqual(paymentPairs(r), []);
+});
+
+test('Transferencia impaga al comprador genera deuda por el importe pendiente', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Beto'],
+    quotas: [],
+    gifts: [{ id: '1', bag: 'Beto', buyer: 'Ana', item: 'Regalo', amount: 100, returned: false }],
+    transfers: [{ id: 't1', bag: 'Beto', amount: 60, giver: 'Luis', payee: 'Ana', paid: false }]
+  };
+  const r = engine.compute(state);
+  assert.deepEqual(paymentPairs(r), [['Luis', 'Ana', 60]]);
+});
+
+test('Cuota explícita: si el aportador paga de más, se le reconoce el adelanto', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Beto'],
+    quotas: [{ id: 'q1', giver: 'Luis', bag: 'Beto', amount: 30 }],
+    gifts: [{ id: '1', bag: 'Beto', buyer: 'Ana', item: 'Regalo', amount: 100, returned: false }],
+    transfers: [{ id: 't1', bag: 'Beto', amount: 50, giver: 'Luis', payee: 'Ana', paid: true }]
+  };
+  const r = engine.compute(state);
+  // Luis asume 30 pero paga 50; Ana aporta neto 50; Beto (beneficiario) cubre 20.
+  // Ese exceso de Luis le vuelve como saldo a favor: Beto le paga 20.
+  assert.deepEqual(paymentPairs(r), [['Beto', 'Luis', 20]]);
+  const luis = person(r, 'Luis');
+  near(engine.fromCents(luis.assignedCents), 30);
+  near(engine.fromCents(luis.balanceCents), 20);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), 20);
+});
+
+test('Cuota explícita impaga se debe al beneficiario que compró su regalo', () => {
+  const state = {
+    entities: ['Luis', 'Beto'],
+    quotas: [{ id: 'q1', giver: 'Luis', bag: 'Beto', amount: 30 }],
+    gifts: [{ id: '1', bag: 'Beto', buyer: 'Beto', item: 'Regalo', amount: 100, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  // Luis debe su cuota de 30; Beto (beneficiario y comprador) asume los 70 restantes.
+  assert.deepEqual(paymentPairs(r), [['Luis', 'Beto', 30]]);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), 70);
+  near(engine.fromCents(person(r, 'Beto').balanceCents), 30);
+});
+
+test('Si el propio beneficiario compra y recibe dinero, se descuenta de su parte', () => {
+  const state = {
+    entities: ['Ana', 'Luis'],
+    quotas: [{ id: 'q1', giver: 'Luis', bag: 'Ana', amount: 60 }],
+    gifts: [
+      { id: '1', bag: 'Ana', buyer: 'Ana', item: 'A', amount: 50, returned: false },
+      { id: '2', bag: 'Ana', buyer: 'Luis', item: 'B', amount: 20, returned: false }
+    ],
+    transfers: [{ id: 't1', bag: 'Ana', amount: 20, giver: 'Luis', payee: 'Ana', paid: true }]
+  };
+  const r = engine.compute(state);
+  // Gasto 70; Luis asume cuota 60 (20 en regalo + 40 restantes); Ana asume 10.
+  near(engine.fromCents(person(r, 'Luis').assignedCents), 60);
+  near(engine.fromCents(person(r, 'Ana').assignedCents), 10);
+  // Luis pagó 20 regalo + 20 transferencia = 40; debe 20 a Ana.
+  assert.deepEqual(paymentPairs(r), [['Luis', 'Ana', 20]]);
+});
+
+test('Bolsa sin regalos: transferencias pagadas no generan deudas; impagas sí', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Beto'],
+    quotas: [],
+    gifts: [],
+    transfers: [
+      { id: 't1', bag: 'Beto', amount: 40, giver: 'Ana', payee: 'Luis', paid: true },
+      { id: 't2', bag: 'Beto', amount: 25, giver: 'Luis', payee: 'Luis', paid: false },
+      { id: 't3', bag: 'Beto', amount: 10, giver: 'Luis', payee: 'Ana', paid: false }
+    ]
+  };
+  const r = engine.compute(state);
+  near(engine.fromCents(bag(r, 'Beto').budgetCents), 75);
+  near(engine.fromCents(bag(r, 'Beto').remainingCents), 75);
+  // Luis debe 10 a Ana; su transferencia a sí mismo no cuenta.
+  assert.deepEqual(paymentPairs(r), [['Luis', 'Ana', 10]]);
+});
+
+test('Compensación con varios deudores y acreedores', () => {
+  const state = {
+    entities: ['A', 'B', 'C', 'D', 'E'],
+    quotas: [],
+    gifts: [],
+    transfers: [
+      { id: 't1', bag: 'E', amount: 30, giver: 'A', payee: 'D', paid: false },
+      { id: 't2', bag: 'E', amount: 10, giver: 'B', payee: 'C', paid: false },
+      { id: 't3', bag: 'E', amount: 20, giver: 'C', payee: 'D', paid: false },
+      { id: 't4', bag: 'E', amount: 5, giver: 'B', payee: 'E', paid: false }
+    ]
+  };
+  const r = engine.compute(state);
+  const balances = Object.fromEntries(r.people.filter((p) => p.balanceCents !== 0)
+    .map((p) => [p.name, engine.fromCents(p.balanceCents)]));
+  // C cobra 10 de B y debe 20 a D => deudor neto de 10.
+  assert.deepEqual(balances, { A: -30, B: -15, C: -10, D: 50, E: 5 });
+  near(engine.fromCents(r.totals.toSettleCents), 55);
+});
+
+test('Nombres con distinta tilde/mayúsculas se unifican', () => {
+  const state = {
+    entities: ['Mamá', 'Nene'],
+    quotas: [{ id: 'q1', giver: 'mama', bag: 'NENE', amount: 10 }],
+    gifts: [{ id: 'g1', bag: 'Nene', buyer: 'Mama', item: 'X', amount: 10, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  near(r.order.length, 2);
+  near(r.order[0], 'Mamá');
+  near(engine.fromCents(r.totals.spentCents), 10);
+  assert.deepEqual(paymentPairs(r), []);
+});
+
+test('parseAmount acepta formatos españoles y punto decimal', () => {
+  near(engine.parseAmount('37,5'), 37.5);
+  near(engine.parseAmount('1.234,56'), 1234.56);
+  near(engine.parseAmount('1,234.56'), 1234.56);
+  near(engine.parseAmount(' 60 € '), 60);
+  near(engine.parseAmount('14.6'), 14.6);
+  assert.ok(Number.isNaN(engine.parseAmount('abc')));
+  assert.ok(Number.isNaN(engine.parseAmount('')));
+});
+
+test('La liquidación siempre suma cero y salda todos los saldos', () => {
+  const state = {
+    entities: ['A', 'B', 'C', 'D', 'E', 'F'],
+    quotas: [
+      { id: 'q1', giver: 'A', bag: 'F', amount: 80 },
+      { id: 'q2', giver: 'B', bag: 'F', amount: 20 },
+      { id: 'q3', giver: 'C', bag: 'D', amount: 35.5 }
+    ],
+    gifts: [
+      { id: 'g1', bag: 'F', buyer: 'C', item: 'X', amount: 120, returned: false },
+      { id: 'g2', bag: 'D', buyer: 'D', item: 'Y', amount: 50, returned: false },
+      { id: 'g3', bag: 'D', buyer: 'E', item: 'Z', amount: 25, returned: false }
+    ],
+    transfers: [
+      { id: 't1', bag: 'D', amount: 15, giver: 'A', payee: 'E', paid: false },
+      { id: 't2', bag: 'B', amount: 12, giver: 'D', payee: 'B', paid: true },
+      { id: 't3', bag: 'B', amount: 8, giver: 'B', payee: 'E', paid: false }
+    ]
+  };
+  const r = engine.compute(state);
+  const sumBalances = r.people.reduce((acc, p) => acc + p.balanceCents, 0);
+  near(sumBalances, 0, 'La suma de saldos debe ser 0');
+  const net = new Map(r.people.map((p) => [p.name, p.balanceCents]));
+  r.settlement.payments.forEach((p) => {
+    net.set(p.from, net.get(p.from) + p.cents);
+    net.set(p.to, net.get(p.to) - p.cents);
+  });
+  net.forEach((value, key) => near(value, 0, 'Saldo sin liquidar de ' + key));
+  assert.equal(r.settlement.payments.length <= r.people.length - 1, true);
+});
+
+test('Estado vacío no falla', () => {
+  const r = engine.compute({});
+  near(r.totals.spentCents, 0);
+  near(r.totals.budgetCents, 0);
+  assert.deepEqual(r.settlement.payments, []);
+});
+
+console.log('\n' + passed + ' pruebas superadas.');
