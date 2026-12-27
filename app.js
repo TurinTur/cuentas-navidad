@@ -5,13 +5,32 @@
   var Engine = window.CuentasEngine;
   var SEED = window.SEED_DATA;
   var STORAGE_KEY = 'cuentas-navidad:v1';
-  // Cuotas del ejemplo antiguo (4 cuotas), para actualizar sin perder datos guardados.
-  var LEGACY_SEED_QUOTAS = [
-    { giver: 'Mamá', bag: 'Nene', amount: 60 },
-    { giver: 'Nene', bag: 'Tata', amount: 37.5 },
-    { giver: 'Tata', bag: 'Nene', amount: 37.5 },
-    { giver: 'Nene', bag: 'Niños de tata', amount: 20 }
+  // Cuotas de ejemplos anteriores para actualizarlos sin perder datos guardados.
+  var LEGACY_EXAMPLE_QUOTAS = [
+    // Ejemplo original (4 cuotas).
+    [
+      { giver: 'Mamá', bag: 'Nene', amount: 60 },
+      { giver: 'Nene', bag: 'Tata', amount: 37.5 },
+      { giver: 'Tata', bag: 'Nene', amount: 37.5 },
+      { giver: 'Nene', bag: 'Niños de tata', amount: 20 }
+    ],
+    // Ejemplo publicado antes de unificar «Niños de tata» con Vera/Paula (10 cuotas).
+    [
+      { giver: 'Mamá', bag: 'Nene', amount: 60 },
+      { giver: 'Mamá', bag: 'Tata', amount: 60 },
+      { giver: 'Mamá', bag: 'Vero', amount: 60 },
+      { giver: 'Nene', bag: 'Tata', amount: 37.5 },
+      { giver: 'Nene', bag: 'Vero', amount: 37.5 },
+      { giver: 'Tata', bag: 'Nene', amount: 37.5 },
+      { giver: 'Tata', bag: 'Vero', amount: 37.5 },
+      { giver: 'Vero', bag: 'Nene', amount: 37.5 },
+      { giver: 'Vero', bag: 'Tata', amount: 37.5 },
+      { giver: 'Nene', bag: 'Niños de tata', amount: 20 }
+    ]
   ];
+  // «Niños de tata» y «Vera/Paula» son la misma entidad.
+  var LEGACY_ALIAS = 'Niños de tata';
+  var CANONICAL_ALIAS = 'Vera/Paula';
   var VIEWS = ['resumen', 'cuotas', 'regalos', 'transferencias', 'liquidacion', 'datos'];
   var NAV = [
     { id: 'resumen', label: 'Resumen', icon: 'sparkle' },
@@ -254,10 +273,10 @@
     return { version: 1, entities: entities, quotas: quotas, gifts: gifts, transfers: transfers };
   }
 
-  function isLegacySeedQuotas(quotas) {
-    if (!Array.isArray(quotas) || quotas.length !== LEGACY_SEED_QUOTAS.length) return false;
+  function sameQuotaSet(quotas, expected) {
+    if (!Array.isArray(quotas) || quotas.length !== expected.length) return false;
     var pending = quotas.slice();
-    return LEGACY_SEED_QUOTAS.every(function (legacy) {
+    return expected.every(function (legacy) {
       var index = pending.findIndex(function (q) {
         return q && typeof q === 'object' &&
           Engine.nameKey(q.giver) === Engine.nameKey(legacy.giver) &&
@@ -270,15 +289,48 @@
     });
   }
 
+  function isLegacyExampleQuotas(quotas) {
+    return LEGACY_EXAMPLE_QUOTAS.some(function (expected) {
+      return sameQuotaSet(quotas, expected);
+    });
+  }
+
+  // Unifica el nombre antiguo «Niños de tata» con «Vera/Paula» en todas las listas.
+  function mergeLegacyAlias(source) {
+    if (Engine.nameKey(LEGACY_ALIAS) === Engine.nameKey(CANONICAL_ALIAS)) return source;
+    function fix(value) {
+      return Engine.nameKey(value) === Engine.nameKey(LEGACY_ALIAS) ? CANONICAL_ALIAS : value;
+    }
+    function mapList(list, fields) {
+      if (!Array.isArray(list)) return list;
+      return list.map(function (item) {
+        if (!item || typeof item !== 'object') return item;
+        var copy = Object.assign({}, item);
+        fields.forEach(function (field) {
+          if (copy[field] != null) copy[field] = fix(copy[field]);
+        });
+        return copy;
+      });
+    }
+    var next = Object.assign({}, source);
+    next.entities = Array.isArray(source.entities) ? source.entities.map(fix) : source.entities;
+    next.quotas = mapList(source.quotas, ['giver', 'bag']);
+    next.gifts = mapList(source.gifts, ['bag', 'buyer']);
+    next.transfers = mapList(source.transfers, ['bag', 'giver', 'payee']);
+    return next;
+  }
+
   function loadState() {
     try {
       var stored = window.localStorage.getItem(STORAGE_KEY);
       if (stored) {
         var parsed = JSON.parse(stored);
         var raw = parsed && parsed.data ? parsed.data : parsed;
-        // Si el navegador tenía guardado el ejemplo antiguo sin cambios, se actualiza
-        // a las cuotas nuevas. Cualquier estado modificado se respeta tal cual.
-        if (raw && isLegacySeedQuotas(raw.quotas)) {
+        // Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas,
+        // se actualiza al ejemplo nuevo (incluida la unificación de «Niños de tata»).
+        // Cualquier estado con cuotas propias se respeta tal cual.
+        if (raw && isLegacyExampleQuotas(raw.quotas)) {
+          raw = mergeLegacyAlias(raw);
           raw = Object.assign({}, raw, { quotas: clone(SEED.quotas) });
         }
         return normalizeState(raw);
@@ -1085,7 +1137,7 @@
         '<div class="card-body">' +
           '<ul class="rules-list">' +
             '<li><span class="rule-icon">' + icon('wallet') + '</span><div><strong>Presupuesto de una bolsa.</strong> Es la suma de las cuotas explícitas de sus aportadores. Si alguien aporta sin cuota, cuenta lo que compró para esa bolsa más lo que transfirió, descontando lo que cobró por esa bolsa. Las transferencias de bolsas aún sin regalos usan su importe bruto.</div></li>' +
-            '<li><span class="rule-icon">' + icon('gift') + '</span><div><strong>Coste de los regalos.</strong> Solo cuentan los regalos no devueltos. Si un aportante tiene cuota explícita, esa es su parte asignada; si no, su parte es su aportación directa. El resto lo asume el propio beneficiario (parte propia) o queda como sobrante si el presupuesto supera el gasto.</div></li>' +
+            '<li><span class="rule-icon">' + icon('gift') + '</span><div><strong>Coste de los regalos.</strong> Solo cuentan los regalos no devueltos. En las bolsas con regalos, si un aportante tiene cuota explícita, esa es su parte asignada; si no, su parte es su aportación directa. El resto lo asume el propio beneficiario (parte propia) o queda como sobrante si el presupuesto supera el gasto.</div></li>' +
             '<li><span class="rule-icon">' + icon('arrows') + '</span><div><strong>Transferencias.</strong> Las pagadas de bolsas con regalos mueven caja: quien paga suma desembolso y quien cobra lo resta. Las impagas de bolsas sin regalos son deudas directas entre aportador y acreedor. Las pagadas de bolsas sin regalos quedan como presupuesto disponible.</div></li>' +
             '<li><span class="rule-icon">' + icon('scale') + '</span><div><strong>Saldo y liquidación.</strong> <span class="formula">Saldo = Desembolso neto − Parte asignada + Deudas directas netas</span>. Un saldo positivo significa que te deben; uno negativo, que debes pagar. Después se emparejan deudores y acreedores para proponer los mínimos pagos posibles.</div></li>' +
           '</ul>' +
@@ -1098,6 +1150,7 @@
                 '<li>Una cuota explícita no se duplica con regalos o transferencias del mismo aportante para esa bolsa: la cuota marca su parte y lo pagado de más se le reconoce como adelanto.</li>' +
                 '<li>Los regalos marcados como devueltos siguen en la lista como historial, pero no suman al gasto ni al presupuesto.</li>' +
                 '<li>Las cuotas de una persona a su propia bolsa cuentan como presupuesto propio y no como aportación externa.</li>' +
+                '<li>Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel en el ejemplo) solo suman presupuesto disponible; no generan parte asignada mientras no haya gasto. Las transferencias impagas de esas bolsas sí son deudas directas.</li>' +
               '</ul>' +
               '<p style="margin-top:12px"><strong>Ejemplo con los datos cargados:</strong> las bolsas de Nene, Tata y Vero reciben 135 € cada una: 60 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Nene gastó 137,60 € (2,60 € más que su presupuesto), Tata 143 € (8 € más) y Vero 135 € justos. Con las cuotas cruzadas y su parte propia, la parte asignada es 77,60 € para Nene (37,50 + 37,50 + 2,60), 83 € para Tata (37,50 + 37,50 + 8) y 75 € para Vero (37,50 + 37,50), que además asumió los 660 € del regalo de Francis. Sus desembolsos netos son 130,60 €, 64 € y 701 €, respectivamente. Tras sumar las deudas directas pendientes (Nene −20 €; Tata +15 €; Vero +5 €), los saldos quedan en Nene +33 €, Tata −4 € y Vero −29 €; Mamá queda a cero. La liquidación compensada propone Vero → Nene 29 € y Tata → Nene 4 €.</p>' +
             '</div>' +

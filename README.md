@@ -32,7 +32,7 @@ La interfaz está en español, es responsive y funciona sin instalar nada.
 
 ### Conceptos
 
-- **Persona o bolsa (beneficiario)**: cada nombre de la lista puede actuar como persona que aporta, compra o recibe dinero, y como bolsa de regalos de un destinatario (por ejemplo, `Nene` o `Niños de tata`). Los grupos como `Erik/Elia` se usan igual que una persona.
+- **Persona o bolsa (beneficiario)**: cada nombre de la lista puede actuar como persona que aporta, compra o recibe dinero, y como bolsa de regalos de un destinatario (por ejemplo, `Nene` o `Vera/Paula`, antiguamente llamada «Niños de tata»). Los grupos como `Erik/Elia` se usan igual que una persona.
 - **Cuota**: cantidad que un aportador se compromete a cubrir de la bolsa de otra persona.
 - **Aportación directa**: dinero que alguien pone en una bolsa sin cuota explícita, comprando regalos para ella o mediante transferencias.
 - **Deuda directa**: transferencia marcada como pendiente cuya bolsa todavía no tiene regalos. Se cobra entre el aportador y quien debe recibirla.
@@ -49,7 +49,7 @@ Todo el cálculo se hace con **céntimos enteros** para evitar errores de redond
 
 El presupuesto de cada bolsa es la suma de:
 
-- Las **cuotas explícitas** de sus aportadores. Si una persona tiene cuota para una bolsa, esa cuota es su parte asignada y no se duplica aunque además compre regalos o haga transferencias para esa misma bolsa.
+- Las **cuotas explícitas** de sus aportadores. Si una persona tiene cuota para una bolsa, esa cuota no se duplica aunque además compre regalos o haga transferencias para esa misma bolsa; cuando la bolsa tiene regalos, marca su parte asignada.
 - Las **aportaciones directas** de quienes no tienen cuota explícita para esa bolsa:
   - En bolsas **con regalos**, la aportación de una persona es `regalos comprados para la bolsa + transferencias enviadas − transferencias cobradas` (sin bajar de cero). Lo que cobra por esa bolsa ya lo puso otra persona, por eso se descuenta.
   - En bolsas **sin regalos**, se usa el importe bruto comprometido (regalos y transferencias enviadas).
@@ -58,11 +58,13 @@ Las compras propias (regalos que alguien compra para su propia bolsa) no cuentan
 
 ### 2. Reparto del coste de los regalos
 
-Solo cuentan los regalos **no devueltos**.
+Solo cuentan los regalos **no devueltos**. En las bolsas que ya tienen algún regalo:
 
 - Cada aportador asume como **parte asignada** su cuota explícita o, si no la tiene, su aportación directa.
 - La diferencia entre el gasto real de la bolsa y lo aportado por los demás es la **parte propia del beneficiario**. Si el presupuesto supera el gasto, esa diferencia queda como sobrante de la bolsa.
 - Si alguien paga más de su parte, se le reconoce como adelanto; si paga menos, le queda una deuda.
+
+En las bolsas **sin regalos**, las cuotas y transferencias solo forman su presupuesto disponible; no se reparten como coste ni generan partes asignadas.
 
 ### 3. Transferencias
 
@@ -88,14 +90,21 @@ La suma de todos los saldos es siempre cero. Para cerrar las cuentas, la app emp
 
 ### Ejemplo con los datos precargados
 
-La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para comprobar que todo funciona. Las bolsas de los tres hermanos tienen 135,00 € cada una: 60,00 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Erik/Elia, Vera/Paula, Angel y Francis se financian con las transferencias de la hoja original.
+La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para comprobar que todo funciona. Las 17 cuotas definen el presupuesto de cada bolsa:
+
+- **Hermanos**: Nene, Tata y Vero reciben 135,00 € cada uno (60,00 € de Mamá y 37,50 € de cada uno de los otros dos hermanos).
+- **Erik/Elia**: 100,00 € (25,00 € de Tata, 25,00 € de Nene y 50,00 € de Mamá).
+- **Vera/Paula** (la antigua «Niños de tata» es la misma entidad): 120,00 € (20,00 € de Nene, 20,00 € de Vero y 80,00 € de Mamá).
+- **Angel**: 40,00 € de Mamá y **Francis**: 660,00 € de Vero.
+
+Las transferencias de la hoja original registran los pagos (totales o pendientes) de esas mismas aportaciones.
 
 | Concepto | Importe |
 | --- | ---: |
-| Presupuesto total | 1345,00 € |
+| Presupuesto total | 1325,00 € |
 | Gastado en regalos | 1075,60 € |
-| Restante por gastar | 269,40 € |
-| Total en cuotas (10 cuotas) | 425,00 € |
+| Restante por gastar | 249,40 € |
+| Total en cuotas (17 cuotas) | 1325,00 € |
 | Transferencias pagadas | 975,00 € |
 | Transferencias pendientes | 65,00 € |
 | Regalos activos | 15 (más 1 devuelto) |
@@ -112,7 +121,6 @@ La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para c
 | Erik/Elia | 100,00 € | 0,00 € | 100,00 € |
 | Vera/Paula | 120,00 € | 0,00 € | 120,00 € |
 | Angel | 40,00 € | 0,00 € | 40,00 € |
-| Niños de tata | 20,00 € | 0,00 € | 20,00 € |
 
 Mamá no tiene bolsa propia con presupuesto ni gasto.
 
@@ -125,7 +133,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 | Vero | 701,00 € | 735,00 € | +5,00 € | **−29,00 €** |
 | Mamá | 180,00 € | 180,00 € | 0,00 € | **0,00 €** |
 
-- **Parte asignada**: Nene 77,60 € (37,50 € a Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 83,00 € (37,50 € a Nene + 37,50 € a Vero + 8,00 € de exceso en su bolsa); Vero 75,00 € (37,50 € a Nene + 37,50 € a Tata) más 660,00 € del regalo de Francis que pagó con una transferencia a Nene; Mamá 180,00 € (60,00 € a cada hermano).
+- **Parte asignada**: Nene 77,60 € (37,50 € a Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 83,00 € (37,50 € a Nene + 37,50 € a Vero + 8,00 € de exceso en su bolsa); Vero 75,00 € (37,50 € a Nene + 37,50 € a Tata) más 660,00 € del regalo de Francis; Mamá 180,00 € (60,00 € a cada hermano). Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel) solo suman presupuesto disponible y todavía no son parte asignada.
 - **Pagos propuestos**: `Vero → Nene: 29,00 €` y `Tata → Nene: 4,00 €` (33,00 € en total).
 - **Deudas directas pendientes** (bolsas sin regalos): `Tata → Vero: 25,00 €` (Erik/Elia), `Nene → Tata: 20,00 €` (Vera/Paula) y `Vero → Tata: 20,00 €` (Vera/Paula).
 
@@ -134,7 +142,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ## Datos y privacidad
 
 - Los datos se guardan solo en **este navegador**, bajo la clave `cuentas-navidad:v1` de `localStorage`. No hay servidor, cuentas ni sincronización automática.
-- Si el navegador tenía guardado el ejemplo antiguo sin cambios (4 cuotas), la app lo actualiza automáticamente al ejemplo nuevo (10 cuotas). Si había cambios propios, se conservan; para volver al ejemplo, usa **Restaurar ejemplo**.
+- Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas (el original de 4 cuotas o el de 10), la app lo actualiza automáticamente al ejemplo nuevo (17 cuotas) y unifica «Niños de tata» con «Vera/Paula». Si las cuotas eran propias, se conservan; para volver al ejemplo, usa **Restaurar ejemplo**.
 - Si usas otro dispositivo, otro navegador, el modo incógnito o borras los datos de navegación, necesitarás una copia exportada.
 - **Exportar JSON** descarga un archivo como `cuentas-navidad-AAAA-MM-DD.json` con esta forma:
 
@@ -170,7 +178,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ├── favicon.svg         # Icono de la página
 ├── .nojekyll           # Evita el procesado de Jekyll en GitHub Pages
 ├── tests/
-│   └── engine.test.js  # 18 pruebas del motor con Node
+│   └── engine.test.js  # 19 pruebas del motor con Node
 ├── package.json        # Scripts de pruebas y servidor local (sin dependencias)
 └── README.md
 ```
@@ -184,7 +192,7 @@ No hay paso de compilación ni dependencias externas de JavaScript. Las tipograf
 Requisitos: un navegador moderno y, opcionalmente, Node.js para ejecutar las pruebas.
 
 ```bash
-# Ejecutar las 18 pruebas del motor de cálculo
+# Ejecutar las 19 pruebas del motor de cálculo
 npm test
 # o directamente
 node tests/engine.test.js
