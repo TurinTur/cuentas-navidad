@@ -11,6 +11,9 @@
  *  - Angel: 40 € de Mamá.
  *  - Francis: 660 € de Vero.
  * Las transferencias de la hoja original registran los pagos de estas bolsas.
+ * Nene, Tata y Vero tienen prioridad: si una bolsa con regalos gasta menos
+ * que su presupuesto, sus aportadores con prioridad pagan al beneficiario la
+ * diferencia no gastada en proporción a lo aportado.
  */
 (function (global) {
   'use strict';
@@ -27,6 +30,7 @@
       'Vera/Paula',
       'Angel'
     ],
+    priorities: ['Nene', 'Tata', 'Vero'],
     quotas: [
       // Nene: 60 + 37,50 + 37,50 = 135
       { id: 'q1', giver: 'Mamá', bag: 'Nene', amount: 60, note: '' },
@@ -65,7 +69,7 @@
       { id: 'g9', bag: 'Nene', buyer: 'Nene', item: 'Jamonero', amount: 35, returned: false, note: '' },
       { id: 'g10', bag: 'Tata', buyer: 'Nene', item: 'Máscara led', amount: 100, returned: false, note: '' },
       { id: 'g11', bag: 'Tata', buyer: 'Nene', item: 'Colgante', amount: 13, returned: false, note: '' },
-      { id: 'g12', bag: 'Tata', buyer: 'Tata', item: 'Rizador', amount: 30, returned: false, note: '' },
+      { id: 'g12', bag: 'Tata', buyer: 'Tata', item: 'Rizador', amount: 17, returned: false, note: '' },
       { id: 'g13', bag: 'Vero', buyer: 'Mamá', item: 'Zapatillas', amount: 20, returned: false, note: '' },
       { id: 'g14', bag: 'Vero', buyer: 'Mamá', item: 'Espejo led', amount: 12, returned: false, note: '' },
       { id: 'g15', bag: 'Vero', buyer: 'Tata', item: 'Polvos bronceadores', amount: 34, returned: false, note: '' },

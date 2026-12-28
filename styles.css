@@ -613,6 +613,36 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .cell-person .cell-name { display: block; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .cell-person .cell-note { display: block; font-size: 0.76rem; color: var(--muted); line-height: 1.35; margin-top: 1px; }
 
+/* Cabeceras ordenables */
+.table th .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+.th-sort:hover, .th-sort.is-active { color: var(--ink); }
+.th-sort:focus-visible { outline: 2px solid var(--gold-deep); outline-offset: 2px; border-radius: 4px; }
+.th-sort .sort-arrow {
+  font-size: 0.78rem;
+  line-height: 1;
+  opacity: 0.45;
+  transition: opacity 0.16s ease, color 0.16s ease;
+}
+.th-sort:hover .sort-arrow { opacity: 0.8; }
+.th-sort.is-active .sort-arrow { opacity: 1; color: var(--gold-deep); }
+.table th.num .th-sort { justify-content: flex-end; }
+
 .table-footer {
   display: flex;
   justify-content: space-between;
@@ -847,8 +877,32 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .callout.is-red { background: #fcf1ef; border-color: rgba(180, 60, 55, 0.18); }
 .callout.is-red .icon { color: var(--red); }
 .callout + .callout { margin-top: 10px; }
+.priority-callout { align-items: flex-start; }
+.priority-charge-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 9px 0 7px;
+}
+.priority-charge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  border: 1px solid rgba(185, 133, 50, 0.25);
+  color: var(--gold-deep);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.priority-charge strong { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.priority-charge.is-total { background: var(--surface); color: var(--ink-soft); border-color: var(--line-strong); }
+.priority-callout-note { display: block; font-size: 0.78rem; color: var(--muted); }
 .mini-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
 .mini-note .icon { width: 16px; height: 16px; margin-top: 2px; color: var(--gold-deep); }
+.mini-note strong { color: var(--ink-soft); font-weight: 600; }
 
 /* ---------- Liquidación ---------- */
 .settlement-hero {
@@ -1047,9 +1101,43 @@ h1, h2, h3, h4, p { margin-top: 0; }
   border-radius: 13px;
   background: var(--surface-2);
   border: 1px solid var(--line);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.entity-item.is-priority {
+  background: linear-gradient(135deg, #fffaf0 0%, var(--surface-2) 100%);
+  border-color: rgba(185, 133, 50, 0.35);
 }
 .entity-name { flex: 1; min-width: 0; font-weight: 600; font-size: 0.88rem; overflow-wrap: anywhere; }
 .entity-meta { flex: none; font-size: 0.74rem; color: var(--muted); white-space: nowrap; margin-right: 2px; }
+.priority-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+.priority-toggle:hover { color: var(--ink); background: var(--surface-3); }
+.priority-toggle input[type="checkbox"] {
+  width: 15px; height: 15px;
+  margin: 0;
+  accent-color: var(--gold-deep);
+  cursor: pointer;
+}
+.entity-item.is-priority .priority-toggle {
+  color: var(--gold-deep);
+  background: var(--gold-soft);
+  border-color: rgba(185, 133, 50, 0.28);
+}
 .entity-actions { display: flex; gap: 1px; flex: none; }
 .rules-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
 .rules-list li { display: flex; gap: 11px; font-size: 0.86rem; line-height: 1.55; color: var(--ink-soft); }
@@ -1362,6 +1450,8 @@ details.more-rules .details-body ul { margin: 6px 0 0; padding-left: 18px; displ
   .payment-arrow { width: 26px; height: 26px; }
   .field-row { grid-template-columns: 1fr; gap: 0; }
   .entity-form { flex-direction: column; }
+  .entity-item { flex-wrap: wrap; }
+  .entity-name { flex: 1 1 100px; }
   .toast-region { left: 14px; right: 14px; bottom: 14px; align-items: stretch; max-width: none; }
   .modal { border-radius: 20px; }
   .modal-inner { padding: 20px 17px 18px; }

@@ -67,7 +67,12 @@
   var ui = {
     view: 'resumen',
     giftSearch: '',
-    giftBuyer: 'all'
+    giftBuyer: 'all',
+    sort: {
+      cuotas: { key: '', dir: 'asc' },
+      regalos: { key: '', dir: 'asc' },
+      transferencias: { key: '', dir: 'asc' }
+    }
   };
 
   var state = loadState();
@@ -194,6 +199,7 @@
     var src = raw && typeof raw === 'object' ? raw : {};
     var entities = [];
     var byKey = new Map();
+    var priorityKeys = Object.create(null);
 
     function addEntity(value) {
       var display = Engine.normalizeName(value);
@@ -205,10 +211,29 @@
       return display;
     }
 
+    function markPriority(value) {
+      var display = addEntity(value);
+      var key = Engine.nameKey(display);
+      if (key) priorityKeys[key] = true;
+      return display;
+    }
+
     (Array.isArray(src.entities) ? src.entities : []).forEach(function (entity) {
       if (typeof entity === 'string') addEntity(entity);
-      else if (entity && typeof entity.name === 'string') addEntity(entity.name);
+      else if (entity && typeof entity.name === 'string') {
+        addEntity(entity.name);
+        if (toBool(entity.priority)) markPriority(entity.name);
+      }
     });
+
+    function loadPriorityList(list) {
+      (Array.isArray(list) ? list : []).forEach(function (entry) {
+        if (typeof entry === 'string') markPriority(entry);
+        else if (entry && typeof entry.name === 'string' && entry.priority !== false) markPriority(entry.name);
+      });
+    }
+    loadPriorityList(src.priorities);
+    loadPriorityList(src.priority);
 
     function canon(value) {
       return addEntity(value);
@@ -270,7 +295,10 @@
       });
     });
 
-    return { version: 1, entities: entities, quotas: quotas, gifts: gifts, transfers: transfers };
+    var priorities = entities.filter(function (name) {
+      return Boolean(priorityKeys[Engine.nameKey(name)]);
+    });
+    return { version: 1, entities: entities, priorities: priorities, quotas: quotas, gifts: gifts, transfers: transfers };
   }
 
   function sameQuotaSet(quotas, expected) {
@@ -313,11 +341,70 @@
       });
     }
     var next = Object.assign({}, source);
-    next.entities = Array.isArray(source.entities) ? source.entities.map(fix) : source.entities;
+    next.entities = Array.isArray(source.entities) ? source.entities.map(function (entity) {
+      if (typeof entity === 'string') return fix(entity);
+      if (entity && typeof entity === 'object') {
+        var copy = Object.assign({}, entity);
+        if (copy.name != null) copy.name = fix(copy.name);
+        return copy;
+      }
+      return entity;
+    }) : source.entities;
+    next.priorities = Array.isArray(source.priorities) ? source.priorities.map(fix) : source.priorities;
+    next.priority = Array.isArray(source.priority) ? source.priority.map(fix) : source.priority;
     next.quotas = mapList(source.quotas, ['giver', 'bag']);
     next.gifts = mapList(source.gifts, ['bag', 'buyer']);
     next.transfers = mapList(source.transfers, ['bag', 'giver', 'payee']);
     return next;
+  }
+
+  function rawEntityNames(raw) {
+    var names = [];
+    (Array.isArray(raw && raw.entities) ? raw.entities : []).forEach(function (entity) {
+      if (typeof entity === 'string') names.push(entity);
+      else if (entity && typeof entity.name === 'string') names.push(entity.name);
+    });
+    return names;
+  }
+
+  function withDefaultPriorities(raw) {
+    if (!raw || typeof raw !== 'object') return raw;
+    if (Array.isArray(raw.priorities) || Array.isArray(raw.priority)) return raw;
+    var keys = {};
+    rawEntityNames(raw).forEach(function (name) { keys[Engine.nameKey(name)] = true; });
+    var defaults = (Array.isArray(SEED.priorities) ? SEED.priorities : []).filter(function (name) {
+      return keys[Engine.nameKey(name)];
+    });
+    return Object.assign({}, raw, { priorities: defaults });
+  }
+
+  function migrateStoredState(raw) {
+    if (!raw || typeof raw !== 'object') return raw;
+    var hadPriorities = Array.isArray(raw.priorities) || Array.isArray(raw.priority);
+    var next = raw;
+    // Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas,
+    // se actualiza al ejemplo nuevo (incluida la unificación de «Niños de tata»).
+    // Cualquier estado con cuotas propias se respeta tal cual.
+    if (isLegacyExampleQuotas(next.quotas)) {
+      next = mergeLegacyAlias(next);
+      next = Object.assign({}, next, { quotas: clone(SEED.quotas) });
+    }
+    // El ejemplo de la versión anterior tenía el Rizador a 30 €; la hoja real lo
+    // dejó en 17 €. Solo se ajusta si el estado aún no tenía prioridades guardadas.
+    if (!hadPriorities && Array.isArray(next.gifts) && sameQuotaSet(next.quotas, SEED.quotas)) {
+      var updatedGift = false;
+      var gifts = next.gifts.map(function (g) {
+        if (!updatedGift && g && g.id === 'g12' && Engine.nameKey(g.item) === 'rizador' &&
+            Engine.nameKey(g.bag) === 'tata' && Engine.nameKey(g.buyer) === 'tata' &&
+            Engine.toCents(g.amount) === 3000) {
+          updatedGift = true;
+          return Object.assign({}, g, { amount: 17 });
+        }
+        return g;
+      });
+      if (updatedGift) next = Object.assign({}, next, { gifts: gifts });
+    }
+    return withDefaultPriorities(next);
   }
 
   function loadState() {
@@ -326,14 +413,7 @@
       if (stored) {
         var parsed = JSON.parse(stored);
         var raw = parsed && parsed.data ? parsed.data : parsed;
-        // Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas,
-        // se actualiza al ejemplo nuevo (incluida la unificación de «Niños de tata»).
-        // Cualquier estado con cuotas propias se respeta tal cual.
-        if (raw && isLegacyExampleQuotas(raw.quotas)) {
-          raw = mergeLegacyAlias(raw);
-          raw = Object.assign({}, raw, { quotas: clone(SEED.quotas) });
-        }
-        return normalizeState(raw);
+        return normalizeState(migrateStoredState(raw));
       }
     } catch (error) {
       window.console && console.warn('No se pudo leer el estado guardado:', error);
@@ -413,6 +493,93 @@
       if (Engine.nameKey(t.payee) === key) count += 1;
     });
     return count;
+  }
+
+  function isPriority(name) {
+    var key = Engine.nameKey(name);
+    return (state.priorities || []).some(function (item) {
+      return Engine.nameKey(item) === key;
+    });
+  }
+
+  function focusPriorityInput(name) {
+    if (!app) return;
+    var key = Engine.nameKey(name);
+    var inputs = app.querySelectorAll('input[data-priority]');
+    for (var i = 0; i < inputs.length; i += 1) {
+      if (Engine.nameKey(inputs[i].dataset.priority) === key) {
+        try { inputs[i].focus({ preventScroll: true }); } catch (error) { /* sin foco */ }
+        break;
+      }
+    }
+  }
+
+  function setEntityPriority(name, enabled) {
+    var key = Engine.nameKey(name);
+    var exists = state.entities.some(function (entity) { return Engine.nameKey(entity) === key; });
+    if (!exists) return;
+    var wanted = Object.create(null);
+    (state.priorities || []).forEach(function (item) {
+      if (Engine.nameKey(item) !== key) wanted[Engine.nameKey(item)] = true;
+    });
+    if (enabled) wanted[key] = true;
+    state.priorities = state.entities.filter(function (entity) {
+      return Boolean(wanted[Engine.nameKey(entity)]);
+    });
+    commit((enabled ? 'Prioridad activada para «' : 'Prioridad desactivada para «') + name + '»', enabled ? 'sparkle' : 'check');
+    focusPriorityInput(name);
+  }
+
+  function sortConfig(table) {
+    if (!ui.sort) ui.sort = {};
+    if (!ui.sort[table]) ui.sort[table] = { key: '', dir: 'asc' };
+    return ui.sort[table];
+  }
+
+  function sortRows(table, rows, columns) {
+    var config = sortConfig(table);
+    if (!config.key || !columns[config.key]) return rows.slice();
+    var def = columns[config.key];
+    var factor = config.dir === 'desc' ? -1 : 1;
+    return rows.map(function (row, index) { return { row: row, index: index }; })
+      .sort(function (a, b) {
+        var av = def.value(a.row);
+        var bv = def.value(b.row);
+        var cmp;
+        if (def.type === 'number') {
+          cmp = (Number(av) || 0) - (Number(bv) || 0);
+        } else {
+          cmp = String(av == null ? '' : av).localeCompare(String(bv == null ? '' : bv), 'es', { sensitivity: 'base', numeric: true });
+        }
+        // Los empates conservan siempre el orden original, tanto en asc como en desc.
+        if (cmp === 0) return a.index - b.index;
+        return cmp * factor;
+      })
+      .map(function (entry) { return entry.row; });
+  }
+
+  function sortableTh(table, key, label, numeric) {
+    var config = sortConfig(table);
+    var active = config.key === key;
+    var dir = active ? config.dir : '';
+    var arrow = active ? (dir === 'desc' ? '↓' : '↑') : '↕';
+    var ariaSort = active ? (dir === 'desc' ? 'descending' : 'ascending') : 'none';
+    var nextDir = active && dir === 'asc' ? 'descendente' : 'ascendente';
+    return '<th scope="col"' + (numeric ? ' class="num"' : '') + ' aria-sort="' + ariaSort + '">' +
+      '<button type="button" class="th-sort' + (active ? ' is-active' : '') + '" data-action="sort" data-table="' + table + '" data-key="' + key + '" title="Ordenar por ' + esc(label) + ' (' + nextDir + ')">' +
+        '<span>' + esc(label) + '</span><span class="sort-arrow" aria-hidden="true">' + arrow + '</span>' +
+      '</button></th>';
+  }
+
+  function focusSortButton(table, key) {
+    if (!app) return;
+    var buttons = app.querySelectorAll('button[data-action="sort"]');
+    for (var i = 0; i < buttons.length; i += 1) {
+      if (buttons[i].dataset.table === table && buttons[i].dataset.key === key) {
+        try { buttons[i].focus({ preventScroll: true }); } catch (error) { /* sin foco */ }
+        break;
+      }
+    }
   }
 
   /* ======================================================================
@@ -667,7 +834,13 @@
      ====================================================================== */
 
   function renderCuotas() {
-    var rows = state.quotas;
+    var columns = {
+      giver: { type: 'text', value: function (q) { return q.giver; } },
+      bag: { type: 'text', value: function (q) { return q.bag; } },
+      amount: { type: 'number', value: function (q) { return Engine.toCents(q.amount); } },
+      note: { type: 'text', value: function (q) { return q.note || ''; } }
+    };
+    var rows = sortRows('cuotas', state.quotas, columns);
     var totalCents = rows.reduce(function (acc, q) { return acc + Engine.toCents(q.amount); }, 0);
     var bagKeys = {};
     var giverKeys = {};
@@ -705,7 +878,13 @@
 
     html += '<section class="card">' +
       '<div class="card-body card-flush"><div class="table-wrap"><table class="table table-stack">' +
-        '<thead><tr><th scope="col">Aportador</th><th scope="col">Bolsa destino</th><th scope="col" class="num">Importe</th><th scope="col">Notas</th><th scope="col" class="cell-actions">Acciones</th></tr></thead>' +
+        '<thead><tr>' +
+          sortableTh('cuotas', 'giver', 'Aportador') +
+          sortableTh('cuotas', 'bag', 'Bolsa destino') +
+          sortableTh('cuotas', 'amount', 'Importe', true) +
+          sortableTh('cuotas', 'note', 'Notas') +
+          '<th scope="col" class="cell-actions">Acciones</th>' +
+        '</tr></thead>' +
         '<tbody>' + rows.map(function (q) {
           return '<tr>' +
             '<td class="cell-main"><div class="cell-person">' + avatar(q.giver) +
@@ -756,7 +935,13 @@
 
   function renderRegalos() {
     var all = state.gifts;
-    var rows = filteredGifts();
+    var columns = {
+      bag: { type: 'text', value: function (g) { return g.bag; } },
+      buyer: { type: 'text', value: function (g) { return g.buyer; } },
+      item: { type: 'text', value: function (g) { return g.item || ''; } },
+      amount: { type: 'number', value: function (g) { return g.returned ? 0 : Engine.toCents(g.amount); } }
+    };
+    var rows = sortRows('regalos', filteredGifts(), columns);
     var buyerNames = giftBuyerNames();
     var totalAll = result.totals.spentCents;
     var filteredTotal = rows.reduce(function (acc, g) { return acc + (g.returned ? 0 : Engine.toCents(g.amount)); }, 0);
@@ -805,7 +990,13 @@
 
     html += '<section class="card">' +
       '<div class="card-body card-flush"><div class="table-wrap"><table class="table table-stack">' +
-        '<thead><tr><th scope="col">Persona</th><th scope="col">Comprador</th><th scope="col">Regalo</th><th scope="col" class="num">Importe</th><th scope="col" class="cell-actions">Acciones</th></tr></thead>' +
+        '<thead><tr>' +
+          sortableTh('regalos', 'bag', 'Persona') +
+          sortableTh('regalos', 'buyer', 'Comprador') +
+          sortableTh('regalos', 'item', 'Regalo') +
+          sortableTh('regalos', 'amount', 'Importe', true) +
+          '<th scope="col" class="cell-actions">Acciones</th>' +
+        '</tr></thead>' +
         '<tbody>' + rows.map(function (g) {
           var amountHtml;
           if (g.returned) {
@@ -844,7 +1035,15 @@
      ====================================================================== */
 
   function renderTransferencias() {
-    var rows = state.transfers;
+    var columns = {
+      bag: { type: 'text', value: function (t) { return t.bag; } },
+      amount: { type: 'number', value: function (t) { return Engine.toCents(t.amount); } },
+      giver: { type: 'text', value: function (t) { return t.giver; } },
+      payee: { type: 'text', value: function (t) { return t.payee; } },
+      paid: { type: 'number', value: function (t) { return t.paid ? 1 : 0; } },
+      note: { type: 'text', value: function (t) { return t.note || ''; } }
+    };
+    var rows = sortRows('transferencias', state.transfers, columns);
     var paid = rows.filter(function (t) { return t.paid; });
     var pending = rows.filter(function (t) { return !t.paid; });
     var paidTotal = paid.reduce(function (acc, t) { return acc + Engine.toCents(t.amount); }, 0);
@@ -879,7 +1078,15 @@
 
     html += '<section class="card">' +
       '<div class="card-body card-flush"><div class="table-wrap"><table class="table table-stack">' +
-        '<thead><tr><th scope="col">Persona-regalo</th><th scope="col" class="num">Importe</th><th scope="col">Aportador</th><th scope="col">Debe a</th><th scope="col">Pagado</th><th scope="col">Notas</th><th scope="col" class="cell-actions">Acciones</th></tr></thead>' +
+        '<thead><tr>' +
+          sortableTh('transferencias', 'bag', 'Persona-regalo') +
+          sortableTh('transferencias', 'amount', 'Importe', true) +
+          sortableTh('transferencias', 'giver', 'Aportador') +
+          sortableTh('transferencias', 'payee', 'Debe a') +
+          sortableTh('transferencias', 'paid', 'Pagado') +
+          sortableTh('transferencias', 'note', 'Notas') +
+          '<th scope="col" class="cell-actions">Acciones</th>' +
+        '</tr></thead>' +
         '<tbody>' + rows.map(function (t) {
           var hasGifts = (bagSpent[Engine.nameKey(t.bag)] || 0) > 0;
           var sub;
@@ -1041,6 +1248,20 @@
       '<div class="table-footer"><span>Saldo positivo: le deben · Saldo negativo: debe pagar</span><span>Total a compensar <strong>' + money(totals.toSettleCents) + '</strong></span></div>' +
     '</section>';
 
+    if (result.priorityCharges.length) {
+      var priorityTotal = result.priorityCharges.reduce(function (acc, charge) { return acc + charge.cents; }, 0);
+      html += '<div class="callout priority-callout" style="margin-bottom:18px">' + icon('sparkle') +
+        '<div><strong>Ajustes por prioridad.</strong> Como estas bolsas gastaron menos que su presupuesto, sus aportadores con prioridad pagan la diferencia al beneficiario en proporción a lo aportado:' +
+          '<div class="priority-charge-list">' + result.priorityCharges.map(function (charge) {
+            return '<span class="priority-charge"><span>' + esc(charge.from) + ' → ' + esc(charge.to) + '</span><strong>' + money(charge.cents) + '</strong></span>';
+          }).join('') +
+            '<span class="priority-charge is-total"><span>Total</span><strong>' + money(priorityTotal) + '</strong></span>' +
+          '</div>' +
+          '<span class="priority-callout-note">Ya están incluidos en la parte asignada y en la liquidación.</span>' +
+        '</div>' +
+      '</div>';
+    }
+
     var direct = result.directDebts;
     var directHtml = '';
     if (direct.length) {
@@ -1063,7 +1284,7 @@
         '<div class="card-body">' +
           '<ol class="steps-list">' +
             '<li><div><strong>Cada bolsa recibe su presupuesto.</strong> Cuotas explícitas o, si no las hay, regalos y transferencias de cada aportante.</div></li>' +
-            '<li><div><strong>Los regalos se reparten entre quienes los financian.</strong> Cada aportante asume su parte; el beneficiario cubre el resto (o se anota el sobrante).</div></li>' +
+            '<li><div><strong>Los regalos se reparten entre quienes los financian.</strong> Cada aportante asume su parte y el beneficiario cubre el resto. Si una bolsa gasta menos que su presupuesto, el beneficiario recibe el sobrante y los aportadores con prioridad le pagan la diferencia en proporción a lo aportado.</div></li>' +
             '<li><div><strong>Se comparan pagos y partes.</strong> Quien pagó de más recibe; quien pagó de menos, paga. Las transferencias pagadas mueven caja; las impagas de bolsas sin regalos son deudas directas.</div></li>' +
             '<li><div><strong>Se compensan las deudas.</strong> En lugar de pagos cruzados, se propone el mínimo de transferencias posible.</div></li>' +
           '</ol>' +
@@ -1107,7 +1328,7 @@
       '</section>' +
 
       '<section class="card" aria-labelledby="entities-title">' +
-        '<div class="card-head"><div><h2 class="card-title" id="entities-title">Personas y bolsas</h2><p class="card-sub">Nombres disponibles para cuotas, regalos y transferencias.</p></div></div>' +
+        '<div class="card-head"><div><h2 class="card-title" id="entities-title">Personas y bolsas</h2><p class="card-sub">Nombres disponibles para cuotas, regalos y transferencias. Marca quién tiene prioridad.</p></div></div>' +
         '<div class="card-body">' +
           '<form id="add-entity-form" class="entity-form" autocomplete="off" novalidate>' +
             '<input class="input" id="entity-new-name" name="name" type="text" maxlength="60" placeholder="Añadir persona o bolsa…" aria-label="Nueva persona o bolsa">' +
@@ -1116,9 +1337,14 @@
           (state.entities.length
             ? '<ul class="entity-list">' + state.entities.map(function (name) {
                 var uses = entityUsage(name);
-                return '<li class="entity-item">' + avatar(name) +
+                var priority = isPriority(name);
+                return '<li class="entity-item' + (priority ? ' is-priority' : '') + '">' + avatar(name) +
                   '<span class="entity-name">' + esc(name) + '</span>' +
                   '<span class="entity-meta">' + (uses ? plural(uses, 'uso', 'usos') : 'Sin usar') + '</span>' +
+                  '<label class="priority-toggle" title="' + (priority ? 'Quitar prioridad a ' : 'Dar prioridad a ') + esc(name) + '">' +
+                    '<input type="checkbox" data-priority="' + esc(name) + '"' + (priority ? ' checked' : '') + ' aria-label="Prioridad de ' + esc(name) + '">' +
+                    '<span>Prioridad</span>' +
+                  '</label>' +
                   '<span class="entity-actions">' +
                     '<button type="button" class="btn-icon" data-action="edit-entity" data-name="' + esc(name) + '" aria-label="Renombrar ' + esc(name) + '" title="Renombrar">' + icon('pencil') + '</button>' +
                     '<button type="button" class="btn-icon is-danger" data-action="delete-entity" data-name="' + esc(name) + '" aria-label="Eliminar ' + esc(name) + '" title="' + (uses ? 'Solo se puede eliminar si no tiene movimientos' : 'Eliminar') + '"' + (uses ? ' disabled' : '') + '>' + icon('trash') + '</button>' +
@@ -1126,8 +1352,11 @@
                 '</li>';
               }).join('') + '</ul>'
             : '<p class="mini-note">' + icon('info') + '<span>Aún no hay nombres. Añade el primero o empieza apuntando una cuota o un regalo.</span></p>') +
-          '<p class="mini-note" style="margin-top:12px">' + icon('info') +
-            '<span>Al renombrar un nombre se actualiza en todas las cuotas, regalos y transferencias. Solo se pueden eliminar los que no tengan movimientos.</span>' +
+          '<p class="mini-note" style="margin-top:12px">' + icon('sparkle') +
+            '<span><strong>Prioridad.</strong> Si una bolsa con regalos gasta menos que su presupuesto, sus aportadores con prioridad pagan al beneficiario la diferencia hasta completar el presupuesto, en proporción a su aportación. Marca o desmarca a cualquier persona: la liquidación se recalcula al momento.</span>' +
+          '</p>' +
+          '<p class="mini-note" style="margin-top:10px">' + icon('info') +
+            '<span>Al renombrar un nombre se actualiza en todas las cuotas, regalos, transferencias y en la prioridad. Solo se pueden eliminar los que no tengan movimientos.</span>' +
           '</p>' +
         '</div>' +
       '</section>' +
@@ -1137,7 +1366,7 @@
         '<div class="card-body">' +
           '<ul class="rules-list">' +
             '<li><span class="rule-icon">' + icon('wallet') + '</span><div><strong>Presupuesto de una bolsa.</strong> Es la suma de las cuotas explícitas de sus aportadores. Si alguien aporta sin cuota, cuenta lo que compró para esa bolsa más lo que transfirió, descontando lo que cobró por esa bolsa. Las transferencias de bolsas aún sin regalos usan su importe bruto.</div></li>' +
-            '<li><span class="rule-icon">' + icon('gift') + '</span><div><strong>Coste de los regalos.</strong> Solo cuentan los regalos no devueltos. En las bolsas con regalos, si un aportante tiene cuota explícita, esa es su parte asignada; si no, su parte es su aportación directa. El resto lo asume el propio beneficiario (parte propia) o queda como sobrante si el presupuesto supera el gasto.</div></li>' +
+            '<li><span class="rule-icon">' + icon('gift') + '</span><div><strong>Coste de los regalos.</strong> Solo cuentan los regalos no devueltos. En las bolsas con regalos, si un aportante tiene cuota explícita, esa es su parte asignada; si no, su parte es su aportación directa. El resto lo asume el propio beneficiario. Si el presupuesto supera el gasto, el beneficiario recibe el sobrante y, además, los aportadores con prioridad le pagan la diferencia hasta completar el presupuesto, en proporción a lo aportado (sin contar al propio beneficiario).</div></li>' +
             '<li><span class="rule-icon">' + icon('arrows') + '</span><div><strong>Transferencias.</strong> Las pagadas de bolsas con regalos mueven caja: quien paga suma desembolso y quien cobra lo resta. Las impagas de bolsas sin regalos son deudas directas entre aportador y acreedor. Las pagadas de bolsas sin regalos quedan como presupuesto disponible.</div></li>' +
             '<li><span class="rule-icon">' + icon('scale') + '</span><div><strong>Saldo y liquidación.</strong> <span class="formula">Saldo = Desembolso neto − Parte asignada + Deudas directas netas</span>. Un saldo positivo significa que te deben; uno negativo, que debes pagar. Después se emparejan deudores y acreedores para proponer los mínimos pagos posibles.</div></li>' +
           '</ul>' +
@@ -1150,9 +1379,10 @@
                 '<li>Una cuota explícita no se duplica con regalos o transferencias del mismo aportante para esa bolsa: la cuota marca su parte y lo pagado de más se le reconoce como adelanto.</li>' +
                 '<li>Los regalos marcados como devueltos siguen en la lista como historial, pero no suman al gasto ni al presupuesto.</li>' +
                 '<li>Las cuotas de una persona a su propia bolsa cuentan como presupuesto propio y no como aportación externa.</li>' +
+                '<li>La prioridad se marca por persona en <strong>Personas y bolsas</strong>. Si una bolsa con regalos gasta menos que su presupuesto, el sobrante queda del lado del beneficiario y sus aportadores con prioridad le pagan la diferencia en proporción a su aportación; los aportadores sin prioridad y el propio beneficiario no participan en ese reparto.</li>' +
                 '<li>Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel en el ejemplo) solo suman presupuesto disponible; no generan parte asignada mientras no haya gasto. Las transferencias impagas de esas bolsas sí son deudas directas.</li>' +
               '</ul>' +
-              '<p style="margin-top:12px"><strong>Ejemplo con los datos cargados:</strong> las bolsas de Nene, Tata y Vero reciben 135 € cada una: 60 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Nene gastó 137,60 € (2,60 € más que su presupuesto), Tata 143 € (8 € más) y Vero 135 € justos. Con las cuotas cruzadas y su parte propia, la parte asignada es 77,60 € para Nene (37,50 + 37,50 + 2,60), 83 € para Tata (37,50 + 37,50 + 8) y 75 € para Vero (37,50 + 37,50), que además asumió los 660 € del regalo de Francis. Sus desembolsos netos son 130,60 €, 64 € y 701 €, respectivamente. Tras sumar las deudas directas pendientes (Nene −20 €; Tata +15 €; Vero +5 €), los saldos quedan en Nene +33 €, Tata −4 € y Vero −29 €; Mamá queda a cero. La liquidación compensada propone Vero → Nene 29 € y Tata → Nene 4 €.</p>' +
+              '<p style="margin-top:12px"><strong>Ejemplo con los datos cargados:</strong> las bolsas de Nene, Tata y Vero reciben 135 € cada una: 60 € de Mamá y 37,50 € de cada uno de los otros dos hermanos. Nene gastó 137,60 € (2,60 € más que su presupuesto), Tata 130 € (5 € menos) y Vero 135 € justos. Nene y Vero tienen prioridad y Mamá no. Como a Tata le sobran 5 €, el sobrante queda de su lado y, además, Nene y Vero le pagan 2,50 € cada uno (en proporción a sus 37,50 €); Mamá no paga nada por no tener prioridad. Las partes asignadas quedan en Nene 80,10 € (37,50 a Tata + 2,50 de prioridad + 37,50 a Vero + 2,60 de exceso en su bolsa), Tata 65,00 € (37,50 a Nene + 37,50 a Vero; su propia bolsa le resta 10,00 €: 5,00 € de sobrante que recibe y 5,00 € de los cargos de prioridad), Vero 737,50 € (37,50 a Nene + 2,50 de prioridad + 37,50 a Tata + 660 del regalo de Francis) y Mamá 180 € (60 a cada hermano). Sus desembolsos netos son 130,60 €, 51 €, 701 € y 180 €, respectivamente. Tras sumar las deudas directas pendientes (Nene −20 €; Tata +15 €; Vero +5 €), los saldos quedan en Nene +30,50 €, Tata +1,00 € y Vero −31,50 €; Mamá queda a cero. La liquidación compensada propone Vero → Nene 30,50 € y Vero → Tata 1,00 €.</p>' +
             '</div>' +
           '</details>' +
         '</div>' +
@@ -1577,6 +1807,7 @@
 
   function replaceEntityName(oldName, newName) {
     state.entities = state.entities.map(function (name) { return name === oldName ? newName : name; });
+    state.priorities = (state.priorities || []).map(function (name) { return name === oldName ? newName : name; });
     state.quotas.forEach(function (q) {
       if (q.giver === oldName) q.giver = newName;
       if (q.bag === oldName) q.bag = newName;
@@ -1642,6 +1873,7 @@
       danger: true,
       onConfirm: function () {
         state.entities = state.entities.filter(function (item) { return item !== name; });
+        state.priorities = (state.priorities || []).filter(function (item) { return item !== name; });
         commit('«' + name + '» eliminado de la lista');
       }
     });
@@ -1694,7 +1926,7 @@
       }
       var incoming;
       try {
-        incoming = normalizeState(data);
+        incoming = normalizeState(withDefaultPriorities(data));
       } catch (error) {
         toast('No se pudo interpretar el archivo importado.', 'error');
         return;
@@ -1840,6 +2072,19 @@
       commit(transfer.paid ? 'Transferencia marcada como pagada' : 'Transferencia marcada como pendiente', transfer.paid ? 'check' : 'arrows');
       return;
     }
+    if (action === 'sort') {
+      var table = target.dataset.table;
+      var key = target.dataset.key;
+      var config = sortConfig(table);
+      if (config.key === key) config.dir = config.dir === 'asc' ? 'desc' : 'asc';
+      else {
+        config.key = key;
+        config.dir = 'asc';
+      }
+      render();
+      focusSortButton(table, key);
+      return;
+    }
     if (action === 'clear-gift-filters') {
       ui.giftSearch = '';
       ui.giftBuyer = 'all';
@@ -1874,6 +2119,10 @@
   function handleChange(event) {
     var target = event.target;
     if (!target) return;
+    if (target.matches && target.matches('input[data-priority]')) {
+      setEntityPriority(target.dataset.priority, target.checked);
+      return;
+    }
     if (target.id === 'gift-returned') {
       updateGiftReturnedState();
       return;

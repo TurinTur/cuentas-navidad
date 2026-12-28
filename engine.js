@@ -10,7 +10,12 @@
  *  - Si no hay cuota explícita, su parte asignada es lo que compró/transfirió
  *    para esa bolsa.
  *  - El resto del coste de los regalos de una bolsa es la "parte propia" de su
- *    beneficiario (o el saldo no gastado, si el presupuesto supera al gasto).
+ *    beneficiario.
+ *  - Si a una bolsa le sobra presupuesto, el sobrante se le reconoce al
+ *    beneficiario. Además, si la bolsa tiene aportadores marcados con
+ *    prioridad, estos le pagan al beneficiario, en proporción a su
+ *    aportación, el importe no gastado (lo que falta para llegar al
+ *    presupuesto máximo).
  *  - Las transferencias impagas de bolsas sin regalos todavía son deudas
  *    directas entre aportador y acreedor. Las de bolsas con regalos ya entran
  *    en la liquidación de costes.
@@ -60,6 +65,32 @@
     map.set(key, (map.get(key) || 0) + amount);
   }
 
+  // Reparte `amount` céntimos en proporción a `weights` con el método del
+  // mayor resto; el resultado siempre suma exactamente `amount`.
+  function allocateProportional(amount, weights) {
+    var total = weights.reduce(function (acc, weight) { return acc + weight; }, 0);
+    if (!amount || total <= 0 || !weights.length) {
+      return weights.map(function () { return 0; });
+    }
+    var entries = weights.map(function (weight, index) {
+      var numerator = amount * weight;
+      var base = Math.floor(numerator / total);
+      return { index: index, cents: base, remainder: numerator - base * total };
+    });
+    var used = entries.reduce(function (acc, entry) { return acc + entry.cents; }, 0);
+    var pending = amount - used;
+    var ranked = entries.slice().sort(function (a, b) {
+      return b.remainder - a.remainder || a.index - b.index;
+    });
+    for (var i = 0; i < ranked.length && pending > 0; i += 1) {
+      ranked[i].cents += 1;
+      pending -= 1;
+    }
+    var out = new Array(weights.length);
+    entries.forEach(function (entry) { out[entry.index] = entry.cents; });
+    return out;
+  }
+
   function compute(state) {
     var src = state || {};
     var order = [];
@@ -75,10 +106,29 @@
       return display;
     }
 
+    var priorityKeys = new Set();
+    function markPriority(raw) {
+      var display = resolve(raw);
+      if (display) priorityKeys.add(nameKey(display));
+    }
     (Array.isArray(src.entities) ? src.entities : []).forEach(function (entity) {
       if (typeof entity === 'string') resolve(entity);
-      else if (entity && typeof entity.name === 'string') resolve(entity.name);
+      else if (entity && typeof entity.name === 'string') {
+        var display = resolve(entity.name);
+        if (display && entity.priority) priorityKeys.add(nameKey(display));
+      }
     });
+    function loadPriorities(list) {
+      (Array.isArray(list) ? list : []).forEach(function (entry) {
+        if (typeof entry === 'string') markPriority(entry);
+        else if (entry && typeof entry.name === 'string' && entry.priority !== false) markPriority(entry.name);
+      });
+    }
+    loadPriorities(src.priorities);
+    loadPriorities(src.priority);
+    function isPriority(name) {
+      return priorityKeys.has(nameKey(name));
+    }
 
     // 1. Normalizar registros y nombres.
     var quotas = [];
@@ -220,6 +270,7 @@
         spentCents: bagSpent.get(name) || 0,
         remainingCents: 0,
         residualCents: 0,
+        priorityChargeCents: 0,
         contributors: [],
         currency: 'EUR'
       });
@@ -237,7 +288,7 @@
       info.budgetCents += cents;
       if (bagKey === giverKey) info.selfBudgetCents += cents;
       else info.externalBudgetCents += cents;
-      info.contributors.push({ name: giver, cents: cents, origin: 'quota' });
+      info.contributors.push({ name: giver, cents: cents, origin: 'quota', priorityChargeCents: 0 });
     });
 
     // Aportaciones directas sin cuota explícita para ese par bolsa-aportador.
@@ -257,7 +308,8 @@
       info.contributors.push({
         name: entry.person,
         cents: cents,
-        origin: entry.giftsCents && entry.transfersOutCents ? 'mixed' : (entry.giftsCents ? 'gifts' : 'transfers')
+        origin: entry.giftsCents && entry.transfersOutCents ? 'mixed' : (entry.giftsCents ? 'gifts' : 'transfers'),
+        priorityChargeCents: 0
       });
     });
 
@@ -267,15 +319,44 @@
       info.contributors.sort(function (a, b) { return b.cents - a.cents || a.name.localeCompare(b.name, 'es'); });
     });
 
+    var priorityCharges = [];
+
     // 4. Reparto de costes de las bolsas que ya tienen regalos.
     bagInfo.forEach(function (info) {
       if (info.spentCents <= 0) return;
-      // Cada aportante asume su parte asignada.
+      // Si sobra presupuesto, el sobrante se le reconoce al beneficiario.
+      // Además, los aportadores con prioridad le pagan al beneficiario, en
+      // proporción a su aportación, el importe no gastado hasta completar el
+      // presupuesto máximo. El propio beneficiario no se paga a sí mismo.
+      var remaining = Math.max(0, info.remainingCents);
+      var eligible = remaining > 0 ? info.contributors.filter(function (c) {
+        return c.cents > 0 && isPriority(c.name) && nameKey(c.name) !== nameKey(info.name);
+      }) : [];
+      var totalCharge = 0;
+      if (eligible.length) {
+        var charges = allocateProportional(remaining, eligible.map(function (c) { return c.cents; }));
+        eligible.forEach(function (c, index) {
+          var charge = charges[index] || 0;
+          c.priorityChargeCents = charge;
+          totalCharge += charge;
+          if (charge > 0) {
+            priorityCharges.push({
+              from: c.name,
+              to: info.name,
+              bag: info.name,
+              cents: charge
+            });
+          }
+        });
+      }
+      info.priorityChargeCents = totalCharge;
+      // Cada aportante asume su aportación más el cargo por prioridad.
       info.contributors.forEach(function (c) {
-        ensureStats(c.name).assignedCents += c.cents;
+        ensureStats(c.name).assignedCents += c.cents + c.priorityChargeCents;
       });
-      // El beneficiario asume el resto (o recibe el exceso si sobró presupuesto).
-      ensureStats(info.name).assignedCents += info.residualCents;
+      // El beneficiario asume el resto del gasto, recibe el sobrante y los
+      // cargos por prioridad de sus aportadores.
+      ensureStats(info.name).assignedCents += info.residualCents - totalCharge;
     });
 
     // 5. Transferencias: las pagadas mueven caja; las impagas de bolsas con
@@ -332,6 +413,7 @@
         assignedCents: st.assignedCents,
         directAdjustmentCents: st.directAdjustmentCents,
         balanceCents: st.balanceCents,
+        priority: isPriority(name),
         paidOutAllCents: st.paidOutAllCents,
         paidInAllCents: st.paidInAllCents,
         pendingOutAllCents: st.pendingOutAllCents,
@@ -380,6 +462,7 @@
         spentCents: info.spentCents,
         remainingCents: info.remainingCents,
         residualCents: info.residualCents,
+        priorityChargeCents: info.priorityChargeCents,
         contributors: info.contributors,
         giftCount: bagValidGiftCount.get(name) || 0,
         active: info.budgetCents !== 0 || info.spentCents !== 0
@@ -410,6 +493,7 @@
     return {
       version: VERSION,
       order: order,
+      priorities: order.filter(isPriority),
       bagRows: bagRows,
       buyers: buyers,
       people: people,
@@ -418,6 +502,7 @@
         payments: payments,
         totalToSettleCents: sum(payments, function (p) { return p.cents; })
       },
+      priorityCharges: priorityCharges,
       directDebts: directDebts,
       totals: {
         budgetCents: totalBudgetCents,
@@ -426,6 +511,7 @@
         quotasCents: totalQuotasCents,
         transfersPaidCents: transfersPaidTotalCents,
         transfersPendingCents: transfersPendingTotalCents,
+        priorityChargesCents: sum(priorityCharges, function (p) { return p.cents; }),
         toSettleCents: sum(payments, function (p) { return p.cents; }),
         returnedGifts: returnedCount,
         giftsCount: gifts.filter(function (g) { return !g.returned; }).length,

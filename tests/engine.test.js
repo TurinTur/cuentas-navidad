@@ -35,12 +35,14 @@ function paymentPairs(result) {
 test('Datos de ejemplo: totales generales', () => {
   const r = engine.compute(seed);
   near(engine.fromCents(r.totals.budgetCents), 1325);
-  near(engine.fromCents(r.totals.spentCents), 1075.6);
-  near(engine.fromCents(r.totals.remainingCents), 249.4);
+  near(engine.fromCents(r.totals.spentCents), 1062.6);
+  near(engine.fromCents(r.totals.remainingCents), 262.4);
   near(engine.fromCents(r.totals.quotasCents), 1325);
   near(r.totals.quotasCount, 17);
   near(engine.fromCents(r.totals.transfersPaidCents), 975);
   near(engine.fromCents(r.totals.transfersPendingCents), 65);
+  near(engine.fromCents(r.totals.priorityChargesCents), 5);
+  near(engine.fromCents(r.totals.toSettleCents), 31.5);
   near(r.totals.returnedGifts, 1);
   near(r.totals.giftsCount, 15);
   near(r.totals.transfersCount, 11);
@@ -73,13 +75,15 @@ test('Datos de ejemplo: cuotas de todas las bolsas', () => {
   near(seed.quotas.reduce((acc, q) => acc + engine.toCents(q.amount), 0), 132500);
   assert.equal(seed.entities.some((e) => engine.nameKey(e) === 'ninos de tata'), false);
   assert.equal(seed.quotas.some((q) => engine.nameKey(q.bag) === 'ninos de tata'), false);
+  assert.deepEqual(seed.priorities, ['Nene', 'Tata', 'Vero']);
+  near(seed.gifts.find((g) => g.id === 'g12').amount, 17);
 });
 
 test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
   const r = engine.compute(seed);
   const expected = {
     Nene: [135, 137.6, -2.6],
-    Tata: [135, 143, -8],
+    Tata: [135, 130, 5],
     Vero: [135, 135, 0],
     Francis: [660, 660, 0],
     'Erik/Elia': [100, 0, 100],
@@ -107,16 +111,180 @@ test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
 test('Datos de ejemplo: gasto por comprador', () => {
   const r = engine.compute(seed);
   const buyers = Object.fromEntries(r.buyers.map((b) => [b.name, engine.fromCents(b.purchasesCents)]));
-  assert.deepEqual(buyers, { Nene: 882.6, Vero: 69, Tata: 64, 'Mamá': 60 });
+  assert.deepEqual(buyers, { Nene: 882.6, Vero: 69, Tata: 51, 'Mamá': 60 });
 });
 
 test('Datos de ejemplo: saldos y liquidación neta', () => {
   const r = engine.compute(seed);
   const balances = Object.fromEntries(r.people.filter((p) => p.balanceCents !== 0)
     .map((p) => [p.name, engine.fromCents(p.balanceCents)]));
-  assert.deepEqual(balances, { Tata: -4, Nene: 33, Vero: -29 });
-  near(engine.fromCents(r.totals.toSettleCents), 33);
-  assert.deepEqual(paymentPairs(r), [['Vero', 'Nene', 29], ['Tata', 'Nene', 4]]);
+  assert.deepEqual(balances, { Tata: 1, Nene: 30.5, Vero: -31.5 });
+  near(engine.fromCents(r.totals.toSettleCents), 31.5);
+  assert.deepEqual(paymentPairs(r), [['Vero', 'Nene', 30.5], ['Vero', 'Tata', 1]]);
+});
+
+test('Datos de ejemplo: prioridad de Nene, Tata y Vero sobre el sobrante de Tata', () => {
+  const r = engine.compute(seed);
+  assert.deepEqual(r.priorityCharges.map((c) => [c.from, c.to, c.bag, engine.fromCents(c.cents)]), [
+    ['Nene', 'Tata', 'Tata', 2.5],
+    ['Vero', 'Tata', 'Tata', 2.5]
+  ]);
+  const tata = bag(r, 'Tata');
+  near(engine.fromCents(tata.priorityChargeCents), 5);
+  assert.deepEqual(Object.fromEntries(tata.contributors.map((c) => [c.name, engine.fromCents(c.priorityChargeCents)])),
+    { 'Mamá': 0, Nene: 2.5, Vero: 2.5 });
+  ['Nene', 'Tata', 'Vero'].forEach((name) => {
+    assert.equal(person(r, name).priority, true, name + ' tiene prioridad');
+    assert.ok(r.priorities.includes(name), name + ' está en r.priorities');
+  });
+  assert.equal(person(r, 'Mamá').priority, false);
+  assert.equal(r.priorities.includes('Mamá'), false);
+  // Las bolsas sin regalos no generan cargos por prioridad.
+  assert.equal(r.priorityCharges.every((c) => c.bag === 'Tata'), true);
+});
+
+test('Sobrante sin aportadores con prioridad: el beneficiario asume el sobrante', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Beto'],
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 40 },
+      { id: 'q2', giver: 'Luis', bag: 'Beto', amount: 20 }
+    ],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Luis', item: 'Regalo', amount: 50, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  assert.deepEqual(r.priorityCharges, []);
+  near(r.totals.priorityChargesCents, 0);
+  near(engine.fromCents(bag(r, 'Beto').priorityChargeCents), 0);
+  near(engine.fromCents(person(r, 'Ana').assignedCents), 40);
+  near(engine.fromCents(person(r, 'Luis').assignedCents), 20);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), -10);
+  assert.deepEqual(paymentPairs(r), [['Ana', 'Luis', 30], ['Ana', 'Beto', 10]]);
+});
+
+test('Prioridad: cargos proporcionales a la aportación y exclusión de no prioritarios', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Marta', 'Beto'],
+    priorities: ['Ana', 'Luis'],
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 50 },
+      { id: 'q2', giver: 'Luis', bag: 'Beto', amount: 30 },
+      { id: 'q3', giver: 'Marta', bag: 'Beto', amount: 20 }
+    ],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Beto', item: 'Regalo', amount: 90, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  assert.deepEqual(r.priorityCharges.map((c) => [c.from, c.to, c.bag, engine.fromCents(c.cents)]), [
+    ['Ana', 'Beto', 'Beto', 6.25],
+    ['Luis', 'Beto', 'Beto', 3.75]
+  ]);
+  const beto = bag(r, 'Beto');
+  near(engine.fromCents(beto.priorityChargeCents), 10);
+  assert.deepEqual(Object.fromEntries(beto.contributors.map((c) => [c.name, engine.fromCents(c.priorityChargeCents)])),
+    { Ana: 6.25, Luis: 3.75, Marta: 0 });
+  near(engine.fromCents(person(r, 'Ana').assignedCents), 56.25);
+  near(engine.fromCents(person(r, 'Luis').assignedCents), 33.75);
+  near(engine.fromCents(person(r, 'Marta').assignedCents), 20);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), -20);
+  const totalAssigned = r.people.reduce((acc, p) => acc + p.assignedCents, 0);
+  near(engine.fromCents(totalAssigned), 90);
+});
+
+test('Prioridad: reparto exacto en céntimos con tres aportadores', () => {
+  const state = {
+    entities: ['Ana', 'Luis', 'Marta', 'Beto'],
+    priorities: ['Ana', 'Luis', 'Marta'],
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 20 },
+      { id: 'q2', giver: 'Luis', bag: 'Beto', amount: 20 },
+      { id: 'q3', giver: 'Marta', bag: 'Beto', amount: 20 }
+    ],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Beto', item: 'Regalo', amount: 50, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  const charges = r.priorityCharges.map((c) => c.cents);
+  near(charges.length, 3);
+  near(charges.reduce((acc, cents) => acc + cents, 0), 1000);
+  assert.deepEqual(charges.slice().sort((a, b) => a - b), [333, 333, 334]);
+  near(engine.fromCents(r.totals.priorityChargesCents), 10);
+  const totalAssigned = r.people.reduce((acc, p) => acc + p.assignedCents, 0);
+  near(totalAssigned, 5000);
+});
+
+test('Prioridad: el beneficiario no se paga a sí mismo aunque tenga prioridad y cuota propia', () => {
+  const state = {
+    entities: ['Ana', 'Beto'],
+    priorities: ['Ana', 'Beto'],
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 60 },
+      { id: 'q2', giver: 'Beto', bag: 'Beto', amount: 40 }
+    ],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Beto', item: 'Regalo', amount: 80, returned: false }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  assert.deepEqual(r.priorityCharges.map((c) => [c.from, c.to, engine.fromCents(c.cents)]), [
+    ['Ana', 'Beto', 20]
+  ]);
+  near(engine.fromCents(person(r, 'Ana').assignedCents), 80);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), 0);
+  const totalAssigned = r.people.reduce((acc, p) => acc + p.assignedCents, 0);
+  near(totalAssigned, 8000);
+});
+
+test('Prioridad: las bolsas sin regalos no generan cargos', () => {
+  const state = {
+    entities: ['Ana', 'Beto'],
+    priorities: ['Ana'],
+    quotas: [{ id: 'q1', giver: 'Ana', bag: 'Beto', amount: 100 }],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Ana', item: 'Devuelto', amount: 30, returned: true }],
+    transfers: []
+  };
+  const r = engine.compute(state);
+  assert.deepEqual(r.priorityCharges, []);
+  near(r.totals.priorityChargesCents, 0);
+  near(engine.fromCents(person(r, 'Ana').assignedCents), 0);
+  near(engine.fromCents(person(r, 'Beto').assignedCents), 0);
+  assert.deepEqual(paymentPairs(r), []);
+});
+
+test('Prioridad: formato en entities o en priorities y cambio dinámico', () => {
+  const movements = {
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 50 },
+      { id: 'q2', giver: 'Luis', bag: 'Beto', amount: 30 },
+      { id: 'q3', giver: 'Marta', bag: 'Beto', amount: 20 }
+    ],
+    gifts: [{ id: 'g1', bag: 'Beto', buyer: 'Beto', item: 'Regalo', amount: 90, returned: false }],
+    transfers: []
+  };
+  const fromObjects = engine.compute(Object.assign({
+    entities: [{ name: 'Ana', priority: true }, { name: 'Luis' }, { name: 'Marta' }, { name: 'Beto' }]
+  }, movements));
+  assert.deepEqual(fromObjects.priorities, ['Ana']);
+  assert.deepEqual(fromObjects.priorityCharges.map((c) => [c.from, c.to, engine.fromCents(c.cents)]), [
+    ['Ana', 'Beto', 10]
+  ]);
+  const fromList = engine.compute(Object.assign({
+    entities: ['Ana', 'Luis', 'Marta', 'Beto'],
+    priorities: ['Ana', 'Luis']
+  }, movements));
+  assert.deepEqual(fromList.priorityCharges.map((c) => [c.from, c.to, engine.fromCents(c.cents)]), [
+    ['Ana', 'Beto', 6.25],
+    ['Luis', 'Beto', 3.75]
+  ]);
+  assert.equal(person(fromList, 'Luis').priority, true);
+  assert.equal(person(fromList, 'Marta').priority, false);
+  const withoutPriority = engine.compute(Object.assign({
+    entities: ['Ana', 'Luis', 'Marta', 'Beto'],
+    priorities: []
+  }, movements));
+  assert.deepEqual(withoutPriority.priorityCharges, []);
+  near(engine.fromCents(person(withoutPriority, 'Ana').assignedCents), 50);
+  near(engine.fromCents(person(withoutPriority, 'Beto').assignedCents), -10);
 });
 
 test('Datos de ejemplo: deudas directas pendientes', () => {
@@ -133,19 +301,19 @@ test('Datos de ejemplo: cuotas, desembolsos y saldos de los hermanos', () => {
   const r = engine.compute(seed);
   const nene = person(r, 'Nene');
   near(engine.fromCents(nene.netOutlayCents), 130.6);
-  near(engine.fromCents(nene.assignedCents), 77.6);
+  near(engine.fromCents(nene.assignedCents), 80.1);
   near(engine.fromCents(nene.directAdjustmentCents), -20);
-  near(engine.fromCents(nene.balanceCents), 33);
+  near(engine.fromCents(nene.balanceCents), 30.5);
   const tata = person(r, 'Tata');
-  near(engine.fromCents(tata.netOutlayCents), 64);
-  near(engine.fromCents(tata.assignedCents), 83);
+  near(engine.fromCents(tata.netOutlayCents), 51);
+  near(engine.fromCents(tata.assignedCents), 65);
   near(engine.fromCents(tata.directAdjustmentCents), 15);
-  near(engine.fromCents(tata.balanceCents), -4);
+  near(engine.fromCents(tata.balanceCents), 1);
   const vero = person(r, 'Vero');
   near(engine.fromCents(vero.netOutlayCents), 701);
-  near(engine.fromCents(vero.assignedCents), 735);
+  near(engine.fromCents(vero.assignedCents), 737.5);
   near(engine.fromCents(vero.directAdjustmentCents), 5);
-  near(engine.fromCents(vero.balanceCents), -29);
+  near(engine.fromCents(vero.balanceCents), -31.5);
   const mama = person(r, 'Mamá');
   near(engine.fromCents(mama.netOutlayCents), 180);
   near(engine.fromCents(mama.assignedCents), 180);

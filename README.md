@@ -14,8 +14,10 @@ Es una web **100 % estática**: no tiene backend, no necesita registro y no env�
 - **Cuotas**: compromisos de aportación de una persona a la bolsa de otra.
 - **Regalos**: lista de regalos con destinatario, comprador, importe, notas y opción de marcar regalos devueltos. Incluye búsqueda y filtro por comprador.
 - **Transferencias**: dinero que pasa de una persona a otra indicando a qué bolsa corresponde; se puede marcar cada una como pagada o pendiente.
-- **Liquidación**: saldos por persona, deudas directas pendientes y propuesta de pagos compensados para cerrar las cuentas.
-- **Datos**: exportar/importar JSON, restaurar los datos de ejemplo, vaciar movimientos, gestionar personas y bolsas (añadir, renombrar, eliminar) y consultar las reglas de cálculo.
+- **Ordenación dinámica**: en las tablas de **Cuotas**, **Regalos** y **Transferencias**, pulsa una cabecera para ordenar de forma ascendente; vuelve a pulsarla para invertir el orden. Al cambiar de columna se empieza de nuevo en ascendente.
+- **Prioridad**: en **Datos** puedes marcar qué personas tienen prioridad (por defecto, Nene, Tata y Vero). Si una bolsa con regalos gasta menos que su presupuesto, los aportadores con prioridad pagan al beneficiario la diferencia no gastada en proporción a lo aportado.
+- **Liquidación**: saldos por persona, deudas directas pendientes, ajustes por prioridad y propuesta de pagos compensados para cerrar las cuentas.
+- **Datos**: exportar/importar JSON, restaurar los datos de ejemplo, vaciar movimientos, gestionar personas y bolsas (añadir, renombrar, eliminar, marcar prioridad) y consultar las reglas de cálculo.
 
 La interfaz está en español, es responsive y funciona sin instalar nada.
 
@@ -24,11 +26,11 @@ La interfaz está en español, es responsive y funciona sin instalar nada.
 ## Cómo usar la aplicación
 
 1. **Resumen** muestra el estado general. Desde aquí puedes apuntar un regalo o ir a la liquidación.
-2. **Cuotas**: añade quién se compromete a poner dinero en la bolsa de quién. Por ejemplo, «Mamá aporta 60 € a la bolsa de Nene».
-3. **Regalos**: apunta cada regalo con su destinatario (la bolsa que lo recibe), quién lo compra y su importe. Si algo se devuelve, márcalo como **Regalo devuelto**: queda en la lista como historial, pero no suma ni resta.
-4. **Transferencias**: registra los movimientos de dinero entre personas. Indica la bolsa a la que corresponden (`Persona-regalo`), quién paga (`Aportador`), quién recibe (`Debe a`) y si ya está pagada.
-5. **Liquidación**: consulta quién debe pagar a quién y cuánto. Puedes copiar el resumen para pegarlo en el grupo de la familia.
-6. **Datos**: exporta una copia antes de cambiar de dispositivo o de limpiar el navegador.
+2. **Cuotas**: añade quién se compromete a poner dinero en la bolsa de quién. Por ejemplo, «Mamá aporta 60 € a la bolsa de Nene». Pulsa las cabeceras para ordenar por aportador, bolsa, importe o notas.
+3. **Regalos**: apunta cada regalo con su destinatario (la bolsa que lo recibe), quién lo compra y su importe. Si algo se devuelve, márcalo como **Regalo devuelto**: queda en la lista como historial, pero no suma ni resta. Puedes buscar, filtrar por comprador y ordenar por cualquiera de sus columnas.
+4. **Transferencias**: registra los movimientos de dinero entre personas. Indica la bolsa a la que corresponden (`Persona-regalo`), quién paga (`Aportador`), quién recibe (`Debe a`) y si ya está pagada. También se pueden ordenar por cabecera.
+5. **Liquidación**: consulta quién debe pagar a quién y cuánto. Si hay ajustes por prioridad, aparecen desglosados bajo la tabla de saldos. Puedes copiar el resumen para pegarlo en el grupo de la familia.
+6. **Datos**: marca o desmarca la casilla **Prioridad** de cada persona y consulta las reglas de cálculo. Exporta una copia antes de cambiar de dispositivo o de limpiar el navegador.
 
 ### Conceptos
 
@@ -36,6 +38,7 @@ La interfaz está en español, es responsive y funciona sin instalar nada.
 - **Cuota**: cantidad que un aportador se compromete a cubrir de la bolsa de otra persona.
 - **Aportación directa**: dinero que alguien pone en una bolsa sin cuota explícita, comprando regalos para ella o mediante transferencias.
 - **Deuda directa**: transferencia marcada como pendiente cuya bolsa todavía no tiene regalos. Se cobra entre el aportador y quien debe recibirla.
+- **Prioridad**: marca opcional por persona. En una bolsa con regalos que gasta menos que su presupuesto, los aportadores con prioridad (distintos del beneficiario) pagan al beneficiario la diferencia no gastada en proporción a su aportación. Los aportadores sin prioridad y el propio beneficiario no participan en ese cargo. En el ejemplo, Nene, Tata y Vero tienen prioridad; Mamá no.
 
 Los nombres se normalizan sin distinguir mayúsculas ni tildes: `nene` y `Nené` se consideran el mismo nombre. Si escribes un nombre nuevo en un formulario, se añade automáticamente a la lista de personas y bolsas.
 
@@ -60,11 +63,13 @@ Las compras propias (regalos que alguien compra para su propia bolsa) no cuentan
 
 Solo cuentan los regalos **no devueltos**. En las bolsas que ya tienen algún regalo:
 
-- Cada aportador asume como **parte asignada** su cuota explícita o, si no la tiene, su aportación directa.
-- La diferencia entre el gasto real de la bolsa y lo aportado por los demás es la **parte propia del beneficiario**. Si el presupuesto supera el gasto, esa diferencia queda como sobrante de la bolsa.
+- Cada aportador asume como **parte asignada** su cuota explícita o, si no la tiene, su aportación directa. Si no hay cuota explícita, la aportación directa es `regalos comprados para la bolsa + transferencias enviadas − transferencias cobradas` (sin bajar de cero).
+- La diferencia entre el gasto real de la bolsa y lo aportado por los demás es la **parte propia del beneficiario**.
+- **Sobrante y prioridad**: si el presupuesto de la bolsa supera el gasto, hay un sobrante igual a la diferencia y se le reconoce al beneficiario. Además, si la bolsa tiene aportadores marcados con **prioridad** (distintos del beneficiario) con aportación positiva, estos le pagan al beneficiario el importe no gastado hasta completar el presupuesto, **en proporción a su aportación**. El reparto se hace en céntimos enteros con el método del mayor resto, de modo que los cargos suman exactamente el sobrante. Los aportadores sin prioridad no pagan ese cargo y el beneficiario no se paga a sí mismo. Si no hay aportadores con prioridad, no hay cargos adicionales.
+- En la práctica, cada aportante con prioridad asume `aportación + cargo por prioridad` y el beneficiario asume el resto (su parte asignada baja en la misma cuantía que los cargos). Así, la suma de todas las partes asignadas sigue siendo igual al gasto total en regalos.
 - Si alguien paga más de su parte, se le reconoce como adelanto; si paga menos, le queda una deuda.
 
-En las bolsas **sin regalos**, las cuotas y transferencias solo forman su presupuesto disponible; no se reparten como coste ni generan partes asignadas.
+En las bolsas **sin regalos**, las cuotas y transferencias solo forman su presupuesto disponible; no se reparten como coste, no generan partes asignadas y tampoco generan cargos por prioridad.
 
 ### 3. Transferencias
 
@@ -90,32 +95,32 @@ La suma de todos los saldos es siempre cero. Para cerrar las cuentas, la app emp
 
 ### Ejemplo con los datos precargados
 
-La aplicación arranca con el ejemplo de la hoja familiar original. Sirve para comprobar que todo funciona. Las 17 cuotas definen el presupuesto de cada bolsa:
+La aplicación arranca con el ejemplo de la hoja familiar original (hoja 2026, con el Rizador a 17,00 €). Sirve para comprobar que todo funciona. Las 17 cuotas definen el presupuesto de cada bolsa:
 
 - **Hermanos**: Nene, Tata y Vero reciben 135,00 € cada uno (60,00 € de Mamá y 37,50 € de cada uno de los otros dos hermanos).
 - **Erik/Elia**: 100,00 € (25,00 € de Tata, 25,00 € de Nene y 50,00 € de Mamá).
 - **Vera/Paula** (la antigua «Niños de tata» es la misma entidad): 120,00 € (20,00 € de Nene, 20,00 € de Vero y 80,00 € de Mamá).
 - **Angel**: 40,00 € de Mamá y **Francis**: 660,00 € de Vero.
 
-Las transferencias de la hoja original registran los pagos (totales o pendientes) de esas mismas aportaciones.
+Las transferencias de la hoja original registran los pagos (totales o pendientes) de esas mismas aportaciones. Las personas con prioridad por defecto son **Nene, Tata y Vero**; Mamá no tiene prioridad.
 
 | Concepto | Importe |
 | --- | ---: |
 | Presupuesto total | 1325,00 € |
-| Gastado en regalos | 1075,60 € |
-| Restante por gastar | 249,40 € |
+| Gastado en regalos | 1062,60 € |
+| Restante por gastar | 262,40 € |
 | Total en cuotas (17 cuotas) | 1325,00 € |
 | Transferencias pagadas | 975,00 € |
 | Transferencias pendientes | 65,00 € |
-| Regalos activos | 15 (más 1 devuelto) |
-| Total a liquidar | 33,00 € |
+| Cargos por prioridad | 5,00 € |
+| Total a liquidar | 31,50 € |
 
 **Presupuesto, gasto y restante por bolsa**
 
 | Bolsa | Presupuesto | Gastado | Restante |
 | --- | ---: | ---: | ---: |
 | Nene | 135,00 € | 137,60 € | −2,60 € |
-| Tata | 135,00 € | 143,00 € | −8,00 € |
+| Tata | 135,00 € | 130,00 € | 5,00 € |
 | Vero | 135,00 € | 135,00 € | 0,00 € |
 | Francis | 660,00 € | 660,00 € | 0,00 € |
 | Erik/Elia | 100,00 € | 0,00 € | 100,00 € |
@@ -128,13 +133,14 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 
 | Persona | Desembolso neto | Parte asignada | Deudas directas netas | Saldo |
 | --- | ---: | ---: | ---: | ---: |
-| Nene | 130,60 € | 77,60 € | −20,00 € | **+33,00 €** |
-| Tata | 64,00 € | 83,00 € | +15,00 € | **−4,00 €** |
-| Vero | 701,00 € | 735,00 € | +5,00 € | **−29,00 €** |
+| Nene | 130,60 € | 80,10 € | −20,00 € | **+30,50 €** |
+| Tata | 51,00 € | 65,00 € | +15,00 € | **+1,00 €** |
+| Vero | 701,00 € | 737,50 € | +5,00 € | **−31,50 €** |
 | Mamá | 180,00 € | 180,00 € | 0,00 € | **0,00 €** |
 
-- **Parte asignada**: Nene 77,60 € (37,50 € a Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 83,00 € (37,50 € a Nene + 37,50 € a Vero + 8,00 € de exceso en su bolsa); Vero 75,00 € (37,50 € a Nene + 37,50 € a Tata) más 660,00 € del regalo de Francis; Mamá 180,00 € (60,00 € a cada hermano). Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel) solo suman presupuesto disponible y todavía no son parte asignada.
-- **Pagos propuestos**: `Vero → Nene: 29,00 €` y `Tata → Nene: 4,00 €` (33,00 € en total).
+- **Cargos por prioridad**: la bolsa de Tata gasta 130,00 € de 135,00 €, así que sobran 5,00 €. Nene y Vero tienen prioridad y aportaron 37,50 € cada uno a esa bolsa, por lo que le pagan 2,50 € cada uno (5,00 € en total). Mamá no paga porque no tiene prioridad y Tata no se paga a sí misma.
+- **Parte asignada**: Nene 80,10 € (37,50 € a Tata + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 65,00 € (37,50 € a Nene + 37,50 € a Vero − 10,00 € de su propia bolsa: 5,00 € de sobrante que recibe y 5,00 € de los cargos de prioridad); Vero 737,50 € (37,50 € a Nene + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Tata + 660,00 € del regalo de Francis); Mamá 180,00 € (60,00 € a cada hermano). Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel) solo suman presupuesto disponible y todavía no son parte asignada.
+- **Pagos propuestos**: `Vero → Nene: 30,50 €` y `Vero → Tata: 1,00 €` (31,50 € en total).
 - **Deudas directas pendientes** (bolsas sin regalos): `Tata → Vero: 25,00 €` (Erik/Elia), `Nene → Tata: 20,00 €` (Vera/Paula) y `Vero → Tata: 20,00 €` (Vera/Paula).
 
 ---
@@ -142,9 +148,9 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ## Datos y privacidad
 
 - Los datos se guardan solo en **este navegador**, bajo la clave `cuentas-navidad:v1` de `localStorage`. No hay servidor, cuentas ni sincronización automática.
-- Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas (el original de 4 cuotas o el de 10), la app lo actualiza automáticamente al ejemplo nuevo (17 cuotas) y unifica «Niños de tata» con «Vera/Paula». Si las cuotas eran propias, se conservan; para volver al ejemplo, usa **Restaurar ejemplo**.
+- Si el navegador tenía guardado un ejemplo anterior sin cambios en las cuotas (el original de 4 cuotas, el de 10 o el de 17 con el Rizador a 30 €), la app lo actualiza automáticamente al ejemplo nuevo (17 cuotas, Rizador a 17 €), unifica «Niños de tata» con «Vera/Paula» y añade las prioridades por defecto (Nene, Tata y Vero) si el estado guardado aún no las tenía. Si las cuotas eran propias, se conservan; para volver al ejemplo, usa **Restaurar ejemplo**.
 - Si usas otro dispositivo, otro navegador, el modo incógnito o borras los datos de navegación, necesitarás una copia exportada.
-- **Exportar JSON** descarga un archivo como `cuentas-navidad-AAAA-MM-DD.json` con esta forma:
+- **Exportar JSON** descarga un archivo como `cuentas-navidad-AAAA-MM-DD.json` con esta forma (incluye la lista `priorities`):
 
 ```json
 {
@@ -154,6 +160,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
   "data": {
     "version": 1,
     "entities": ["Mamá", "Tata", "..."],
+    "priorities": ["Nene", "Tata", "Vero"],
     "quotas": [{ "id": "q1", "giver": "Mamá", "bag": "Nene", "amount": 60, "note": "" }],
     "gifts": [{ "id": "g1", "bag": "Francis", "buyer": "Nene", "item": "Insta360 X6", "amount": 660, "returned": false, "note": "" }],
     "transfers": [{ "id": "t1", "bag": "Erik/Elia", "amount": 25, "giver": "Tata", "payee": "Vero", "paid": false, "note": "" }]
@@ -161,7 +168,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 }
 ```
 
-- **Importar JSON** acepta tanto ese envoltorio como un estado directo (`entities`, `quotas`, `gifts`, `transfers`) y pide confirmación antes de sustituir los datos actuales.
+- **Importar JSON** acepta tanto ese envoltorio como un estado directo (`entities`, `quotas`, `gifts`, `transfers`) y pide confirmación antes de sustituir los datos actuales. Si el archivo no trae `priorities`, se aplican las prioridades por defecto (Nene, Tata y Vero) a los nombres que existan en el archivo.
 - Para compartir las cuentas con otra persona: exporta el JSON, envíaselo y que lo importe desde **Datos**.
 
 ---
@@ -178,7 +185,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ├── favicon.svg         # Icono de la página
 ├── .nojekyll           # Evita el procesado de Jekyll en GitHub Pages
 ├── tests/
-│   └── engine.test.js  # 19 pruebas del motor con Node
+│   └── engine.test.js  # 26 pruebas del motor con Node
 ├── package.json        # Scripts de pruebas y servidor local (sin dependencias)
 └── README.md
 ```
@@ -192,7 +199,7 @@ No hay paso de compilación ni dependencias externas de JavaScript. Las tipograf
 Requisitos: un navegador moderno y, opcionalmente, Node.js para ejecutar las pruebas.
 
 ```bash
-# Ejecutar las 19 pruebas del motor de cálculo
+# Ejecutar las 26 pruebas del motor de cálculo
 npm test
 # o directamente
 node tests/engine.test.js
@@ -206,10 +213,10 @@ npm start
 
 ### Interfaz y persistencia
 
-- `engine.js` no toca el DOM: recibe el estado y devuelve los cálculos. Se prueba por separado con Node.
-- `app.js` mantiene el estado en memoria, lo guarda en `localStorage` tras cada cambio y vuelve a pintar la vista activa. La navegación usa el hash de la URL (`#resumen`, `#cuotas`, `#regalos`, `#transferencias`, `#liquidacion`, `#datos`).
+- `engine.js` no toca el DOM: recibe el estado y devuelve los cálculos. Se prueba por separado con Node. Las prioridades se leen de `state.priorities` (también acepta `priority` o entidades con `{ name, priority }`), y el resultado incluye `priorityCharges`, `priorities`, `people[].priority`, `bagRows[].priorityChargeCents` y `totals.priorityChargesCents`.
+- `app.js` mantiene el estado en memoria, lo guarda en `localStorage` tras cada cambio y vuelve a pintar la vista activa. La navegación usa el hash de la URL (`#resumen`, `#cuotas`, `#regalos`, `#transferencias`, `#liquidacion`, `#datos`). El orden elegido en Cuotas, Regalos y Transferencias se guarda en memoria mientras la página está abierta.
 - Los formularios se abren en un `<dialog>` nativo. Los errores de validación se muestran dentro del propio formulario.
-- El estado guardado y el importado se normalizan antes de usarlos: se recortan espacios, se unifican nombres por clave sin tildes ni mayúsculas y se descartan registros incompletos.
+- El estado guardado y el importado se normalizan antes de usarlos: se recortan espacios, se unifican nombres por clave sin tildes ni mayúsculas, se conservan las prioridades y se descartan registros incompletos.
 
 ---
 
