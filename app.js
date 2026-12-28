@@ -52,6 +52,7 @@
   var app = document.getElementById('app');
   var tabsEl = document.getElementById('tabs');
   var modal = document.getElementById('modal');
+  var breakdownPopover = document.getElementById('breakdown-popover');
   var saveChip = document.getElementById('save-chip');
   var saveText = document.getElementById('save-text');
   var toastRegion = document.getElementById('toast-region');
@@ -80,6 +81,11 @@
   var modalSubmit = null;
   var saveTimer = null;
   var lastRenderedView = null;
+  var breakdownState = {
+    trigger: null,
+    pinned: false,
+    hideTimer: null
+  };
 
   /* ======================================================================
      Utilidades
@@ -648,6 +654,7 @@
   }
 
   function render() {
+    closeBreakdown();
     recompute();
     renderTabs();
     var html = '';
@@ -1120,15 +1127,356 @@
      Vista: Liquidación
      ====================================================================== */
 
-  function balanceTag(cents) {
-    if (cents > 0) return '<span class="balance-tag is-pos">Recibe ' + money(cents) + '</span>';
-    if (cents < 0) return '<span class="balance-tag is-neg">Debe ' + money(-cents) + '</span>';
-    return '<span class="balance-tag is-zero">En paz</span>';
-  }
+  var BREAKDOWN_KIND_LABELS = {
+    gifts: 'Regalos pagados',
+    transfers: 'Transferencias netas',
+    assigned: 'Parte asignada',
+    direct: 'Pendientes directas',
+    balance: 'Saldo final'
+  };
 
   function signedOrDash(cents) {
     if (!cents) return '<span class="muted">—</span>';
     return '<span class="' + (cents > 0 ? 'amount-positive' : 'amount-negative') + '">' + signedMoney(cents) + '</span>';
+  }
+
+  function bdSignedClass(cents) {
+    return cents > 0 ? 'is-pos' : (cents < 0 ? 'is-neg' : 'is-zero');
+  }
+
+  function bdAmount(cents, signed) {
+    var text = signed === false ? money(cents) : signedMoney(cents);
+    return '<strong class="bd-amount ' + bdSignedClass(cents) + '">' + text + '</strong>';
+  }
+
+  function bdSubAmount(cents, signed) {
+    var useSign = signed !== false;
+    var text = useSign ? signedMoney(cents) : money(cents);
+    return '<span class="bd-subamount ' + (useSign ? bdSignedClass(cents) : '') + '">' + text + '</span>';
+  }
+
+  function bdEntryRow(title, meta, amountHtml) {
+    return '<div class="bd-item">' +
+      '<div class="bd-item-main">' +
+        '<span class="bd-item-title">' + title + '</span>' +
+        (meta ? '<span class="bd-item-meta">' + meta + '</span>' : '') +
+      '</div>' +
+      amountHtml +
+    '</div>';
+  }
+
+  function bdEntry(mainHtml, subHtml) {
+    return '<li class="bd-entry">' + mainHtml + (subHtml || '') + '</li>';
+  }
+
+  function bdSubList(rows) {
+    if (!rows.length) return '';
+    return '<ul class="bd-subitems">' + rows.map(function (row) {
+      return '<li class="bd-subitem"><span>' + row[0] + '</span>' + row[1] + '</li>';
+    }).join('') + '</ul>';
+  }
+
+  function bdNote(html) {
+    return '<div class="bd-note">' + icon('info') + '<div>' + html + '</div></div>';
+  }
+
+  function bdShell(person, title, sub, body, totalLabel, totalHtml) {
+    return '<div class="bd-head">' +
+      '<div class="bd-head-copy">' +
+        '<p class="bd-eyebrow">' + esc(person.name) + '</p>' +
+        '<h3 class="bd-title" id="breakdown-title">' + esc(title) + '</h3>' +
+        (sub ? '<p class="bd-sub">' + sub + '</p>' : '') +
+      '</div>' +
+      '<button type="button" class="bd-close" data-action="close-breakdown" aria-label="Cerrar desglose">' + icon('x') + '</button>' +
+    '</div>' +
+    '<div class="bd-body">' + body + '</div>' +
+    '<div class="bd-total"><span>' + esc(totalLabel) + '</span>' + totalHtml + '</div>';
+  }
+
+  function breakdownTrigger(kind, personName, innerHtml, label) {
+    return '<button type="button" class="breakdown-trigger" data-action="breakdown" data-person="' + esc(personName) + '" data-kind="' + kind + '" aria-haspopup="dialog" aria-expanded="false" title="Ver desglose de ' + esc(label) + '">' +
+      '<span class="bd-value">' + innerHtml + '</span>' +
+      '<span class="sr-only"> · Ver desglose de ' + esc(label) + '</span>' +
+      icon('info', 'bd-icon') +
+    '</button>';
+  }
+
+  function balanceTrigger(person) {
+    var cents = person.balanceCents;
+    var tone = cents > 0 ? 'is-pos' : (cents < 0 ? 'is-neg' : 'is-zero');
+    var label = cents > 0 ? 'Recibe ' + money(cents) : (cents < 0 ? 'Debe ' + money(-cents) : 'En paz');
+    return '<button type="button" class="balance-tag breakdown-trigger breakdown-trigger-tag ' + tone + '" data-action="breakdown" data-person="' + esc(person.name) + '" data-kind="balance" aria-haspopup="dialog" aria-expanded="false" title="Ver desglose del saldo final">' +
+      '<span>' + label + '</span>' +
+      '<span class="sr-only"> · Ver desglose del saldo final</span>' +
+      icon('info', 'bd-icon') +
+    '</button>';
+  }
+
+  function breakdownGifts(person) {
+    var gifts = (person.breakdown && person.breakdown.gifts) || [];
+    var active = gifts.filter(function (g) { return !g.returned; });
+    var returned = gifts.filter(function (g) { return g.returned; });
+    var body = '';
+    if (active.length) {
+      body += '<p class="bd-section-title">' + plural(active.length, 'regalo', 'regalos') + ' que suman esta cifra</p>' +
+        '<ul class="bd-list">' + active.map(function (g) {
+          var meta = 'Para ' + esc(g.bag) + (g.note ? ' · ' + esc(g.note) : '');
+          return bdEntry(bdEntryRow(
+            esc(g.item || 'Regalo sin nombre'),
+            meta,
+            '<strong class="bd-amount">' + money(g.cents) + '</strong>'
+          ), '');
+        }).join('') + '</ul>';
+    } else {
+      body += '<div class="bd-empty">No hay regalos activos comprados por ' + esc(person.name) + '.</div>';
+    }
+    if (returned.length) {
+      body += bdNote('<strong>No suman ' + plural(returned.length, 'regalo devuelto', 'regalos devueltos') + ':</strong> ' +
+        returned.map(function (g) { return esc(g.item || 'Regalo sin nombre'); }).join(', ') + '.');
+    }
+    return bdShell(
+      person,
+      'Regalos pagados',
+      'Regalos no devueltos comprados por ' + esc(person.name) + '.',
+      body,
+      'Total regalos pagados',
+      '<strong class="bd-amount">' + money(person.purchasesCents) + '</strong>'
+    );
+  }
+
+  function breakdownTransfers(person) {
+    var data = (person.breakdown && person.breakdown.transfers) || { entries: [], excluded: [] };
+    var entries = data.entries || [];
+    var excluded = data.excluded || [];
+    var net = person.netOutlayCents - person.purchasesCents;
+    var body = '';
+    if (entries.length) {
+      body += '<p class="bd-section-title">Transferencias pagadas de bolsas con regalos</p>' +
+        '<ul class="bd-list">' + entries.map(function (t) {
+          if (t.type === 'self') {
+            return bdEntry(bdEntryRow(
+              'Transferencia a ti mismo',
+              'Bolsa ' + esc(t.bag) + ' · no afecta',
+              '<strong class="bd-amount is-zero">' + money(0) + '</strong>'
+            ), '');
+          }
+          var isOut = t.type === 'out';
+          var meta = 'Bolsa ' + esc(t.bag) + (t.note ? ' · ' + esc(t.note) : '');
+          return bdEntry(bdEntryRow(
+            (isOut ? 'Enviada a ' : 'Cobrada de ') + esc(t.other),
+            meta,
+            bdAmount(t.signedCents)
+          ), '');
+        }).join('') + '</ul>';
+    } else {
+      body += '<div class="bd-empty">No hay transferencias pagadas de bolsas con regalos que afecten a ' + esc(person.name) + '.</div>';
+    }
+    var counts = { 'pending-with-gifts': 0, 'paid-without-gifts': 0, 'pending-without-gifts': 0 };
+    excluded.forEach(function (t) {
+      if (counts[t.reason] != null) counts[t.reason] += 1;
+    });
+    var notes = [];
+    if (counts['pending-with-gifts']) {
+      var pendingGifts = counts['pending-with-gifts'];
+      notes.push(plural(pendingGifts, 'pendiente', 'pendientes') + ' de bolsa' + (pendingGifts === 1 ? '' : 's') +
+        ' con regalos: ya se compensa' + (pendingGifts === 1 ? '' : 'n') + ' en la parte asignada.');
+    }
+    if (counts['paid-without-gifts']) {
+      var paidNoGifts = counts['paid-without-gifts'];
+      notes.push(plural(paidNoGifts, 'pagada', 'pagadas') + ' de bolsa' + (paidNoGifts === 1 ? '' : 's') +
+        ' sin regalos: no mueve' + (paidNoGifts === 1 ? '' : 'n') + ' el desembolso neto.');
+    }
+    if (counts['pending-without-gifts']) {
+      var pendingNoGifts = counts['pending-without-gifts'];
+      notes.push(plural(pendingNoGifts, 'pendiente', 'pendientes') + ' de bolsa' + (pendingNoGifts === 1 ? '' : 's') +
+        ' sin regalos: aparece' + (pendingNoGifts === 1 ? '' : 'n') + ' en pendientes directas.');
+    }
+    if (notes.length) body += bdNote('<strong>No cuentan aquí:</strong> ' + notes.join(' '));
+    return bdShell(
+      person,
+      'Transferencias netas',
+      'Transferencias pagadas de bolsas con regalos: las enviadas suman y las cobradas restan.',
+      body,
+      'Total transferencias netas',
+      bdAmount(net)
+    );
+  }
+
+  function breakdownAssigned(person) {
+    var parts = (person.breakdown && person.breakdown.assigned) || [];
+    var body = '';
+    if (!parts.length) {
+      body += '<div class="bd-empty">No tienes parte asignada: ninguna bolsa con regalos te asigna coste.</div>';
+    } else {
+      body += '<p class="bd-section-title">' + plural(parts.length, 'componente', 'componentes') + ' de tu parte</p>' +
+        '<ul class="bd-list">' + parts.map(function (part) {
+          if (part.type === 'quota') {
+            var quotaMeta = 'Bolsa de ' + esc(part.bag) + ' · cuota acordada';
+            var quotas = part.quotas || [];
+            var quotaRows = [];
+            if (quotas.length > 1 || (quotas.length === 1 && quotas[0].cents !== part.cents)) {
+              quotas.forEach(function (q, index) {
+                quotaRows.push([
+                  'Cuota ' + (index + 1) + (q.note ? ' · ' + esc(q.note) : ''),
+                  bdSubAmount(q.cents, true)
+                ]);
+              });
+            } else if (quotas.length === 1 && quotas[0].note) {
+              quotaMeta += ' · ' + esc(quotas[0].note);
+            }
+            return bdEntry(bdEntryRow(
+              'Cuota a la bolsa de ' + esc(part.bag),
+              quotaMeta,
+              bdAmount(part.cents)
+            ), bdSubList(quotaRows));
+          }
+          if (part.type === 'direct') {
+            var detail = part.direct || {};
+            var bits = [];
+            if (detail.giftsCents) bits.push('regalos');
+            if (detail.transfersOutCents) bits.push('transferencias enviadas');
+            if (detail.transfersInCents) bits.push('transferencias cobradas');
+            var directMeta = 'Bolsa de ' + esc(part.bag) + (bits.length ? ' · ' + bits.join(' + ') : '');
+            var directRows = [];
+            (detail.gifts || []).forEach(function (g) {
+              directRows.push(['Regalo: ' + esc(g.item || 'Sin nombre'), bdSubAmount(g.cents, true)]);
+            });
+            (detail.transfersOut || []).forEach(function (t) {
+              directRows.push([
+                'Enviada a ' + esc(t.other) + ' · ' + (t.paid ? 'pagada' : 'pendiente'),
+                bdSubAmount(t.cents, true)
+              ]);
+            });
+            (detail.transfersIn || []).forEach(function (t) {
+              directRows.push([
+                'Cobrada de ' + esc(t.other) + ' · ' + (t.paid ? 'pagada' : 'pendiente'),
+                bdSubAmount(-t.cents, true)
+              ]);
+            });
+            var rawNet = (detail.giftsCents || 0) + (detail.transfersOutCents || 0) - (detail.transfersInCents || 0);
+            if (rawNet < 0) {
+              directRows.push(['Ajuste a 0 (no se resta más de lo aportado)', bdSubAmount(-rawNet, true)]);
+            }
+            return bdEntry(bdEntryRow(
+              'Aportación directa a la bolsa de ' + esc(part.bag),
+              directMeta,
+              bdAmount(part.cents)
+            ), bdSubList(directRows));
+          }
+          if (part.type === 'priorityCharge') {
+            return bdEntry(bdEntryRow(
+              'Cargo por prioridad · bolsa de ' + esc(part.bag),
+              'Pagas parte del sobrante de esa bolsa por tener prioridad, en proporción a tu aportación.',
+              bdAmount(part.cents)
+            ), '');
+          }
+          if (part.type === 'ownBag') {
+            var ownMeta = part.cents < 0
+              ? 'Sobrante a tu favor: gasto ' + money(part.spentCents) + ' − presupuesto ' + money(part.budgetCents) + '.'
+              : (part.cents > 0
+                ? 'Exceso a tu cargo: gasto ' + money(part.spentCents) + ' − presupuesto ' + money(part.budgetCents) + '.'
+                : 'Gasto y presupuesto coinciden.');
+            var ownRows = [
+              ['Gasto en regalos de la bolsa', bdSubAmount(part.spentCents, true)],
+              ['Presupuesto aportado para la bolsa', bdSubAmount(-part.budgetCents, true)]
+            ];
+            return bdEntry(bdEntryRow(
+              'Tu propia bolsa (' + esc(part.bag) + ')',
+              ownMeta,
+              bdAmount(part.cents)
+            ), bdSubList(ownRows));
+          }
+          if (part.type === 'priorityBenefit') {
+            var payers = part.payers || [];
+            var payerText = payers.map(function (payer) {
+              return esc(payer.name) + ' ' + money(payer.cents);
+            }).join(' · ');
+            var benefitMeta = 'Te favorece: los aportadores con prioridad cubren el sobrante de la bolsa' +
+              (payerText ? ' (' + payerText + ').' : '.');
+            var benefitRows = payers.map(function (payer) {
+              return [esc(payer.name) + ' cubre sobrante a tu favor', bdSubAmount(-payer.cents, true)];
+            });
+            return bdEntry(bdEntryRow(
+              'Cargos por prioridad a tu favor · bolsa de ' + esc(part.bag),
+              benefitMeta,
+              bdAmount(part.cents)
+            ), bdSubList(benefitRows));
+          }
+          return '';
+        }).join('') + '</ul>';
+    }
+    body += bdNote('Solo las bolsas que ya tienen regalos generan parte asignada. Las cuotas de bolsas sin regalos aún no reparten coste.');
+    return bdShell(
+      person,
+      'Parte asignada',
+      'Lo que te corresponde cubrir del coste de los regalos.',
+      body,
+      'Total parte asignada',
+      '<strong class="bd-amount">' + money(person.assignedCents) + '</strong>'
+    );
+  }
+
+  function breakdownDirect(person) {
+    var parts = (person.breakdown && person.breakdown.direct) || [];
+    var body = '';
+    if (parts.length) {
+      body += '<p class="bd-section-title">Transferencias pendientes de bolsas sin regalos</p>' +
+        '<ul class="bd-list">' + parts.map(function (part) {
+          var isDebt = part.type === 'owes';
+          var meta = 'Transferencia pendiente · bolsa ' + esc(part.bag) +
+            (part.note ? ' · ' + esc(part.note) : '');
+          return bdEntry(bdEntryRow(
+            isDebt ? 'Debes a ' + esc(part.other) : esc(part.other) + ' te debe',
+            meta,
+            bdAmount(part.cents)
+          ), '');
+        }).join('') + '</ul>';
+    } else {
+      body += '<div class="bd-empty">No hay deudas directas pendientes que te afecten.</div>';
+    }
+    body += bdNote('Las transferencias pendientes de bolsas con regalos no aparecen aquí: ya se compensan dentro de la parte asignada.');
+    return bdShell(
+      person,
+      'Pendientes directas',
+      'Transferencias impagas de bolsas sin regalos: restan si las debes y suman si te las deben.',
+      body,
+      'Total pendientes directas',
+      bdAmount(person.directAdjustmentCents)
+    );
+  }
+
+  function breakdownBalance(person) {
+    var rows = [
+      ['Desembolso neto', 'Regalos pagados + transferencias netas', person.netOutlayCents],
+      ['Parte asignada (se resta)', 'Lo que te corresponde de los regalos', -person.assignedCents],
+      ['Pendientes directas', 'Deudas directas pendientes a tu favor o en tu contra', person.directAdjustmentCents]
+    ];
+    var body = '<p class="bd-section-title">De dónde sale tu saldo</p>' +
+      '<ul class="bd-list">' + rows.map(function (row) {
+        return bdEntry(bdEntryRow(esc(row[0]), esc(row[1]), bdAmount(row[2])), '');
+      }).join('') + '</ul>';
+    var summary;
+    if (person.balanceCents > 0) summary = 'Saldo positivo: te deben ' + money(person.balanceCents) + '.';
+    else if (person.balanceCents < 0) summary = 'Saldo negativo: debes pagar ' + money(-person.balanceCents) + '.';
+    else summary = 'Saldo a cero: estás en paz.';
+    body += bdNote(summary + ' Fórmula: desembolso neto − parte asignada + pendientes directas.');
+    var totalText = person.balanceCents === 0 ? money(0) : signedMoney(person.balanceCents);
+    return bdShell(
+      person,
+      'Saldo final',
+      'Desembolso neto − parte asignada + pendientes directas.',
+      body,
+      'Saldo final',
+      '<strong class="bd-amount ' + bdSignedClass(person.balanceCents) + '">' + totalText + '</strong>'
+    );
+  }
+
+  function breakdownContents(person, kind) {
+    if (kind === 'gifts') return breakdownGifts(person);
+    if (kind === 'transfers') return breakdownTransfers(person);
+    if (kind === 'assigned') return breakdownAssigned(person);
+    if (kind === 'direct') return breakdownDirect(person);
+    return breakdownBalance(person);
   }
 
   function directDebtItem(debt) {
@@ -1216,7 +1564,7 @@
     html += '<section class="card" style="margin-bottom:18px" aria-labelledby="ledger-title">' +
       '<div class="card-head">' +
         '<div><h2 class="card-title" id="ledger-title">De dónde sale cada saldo</h2>' +
-        '<p class="card-sub">Desembolso neto (regalos + transferencias de bolsas con regalos) menos parte asignada, más el ajuste de deudas directas.</p></div>' +
+        '<p class="card-sub">Desembolso neto (regalos + transferencias de bolsas con regalos) menos parte asignada, más el ajuste de deudas directas. Pasa el cursor o pulsa sobre cualquier cifra con <span class="bd-inline-hint">' + icon('info', 'icon-sm') + '</span> para ver su desglose.</p></div>' +
       '</div>' +
       '<div class="card-body card-flush"><div class="table-wrap"><table class="table table-stack ledger-table">' +
         '<thead><tr>' +
@@ -1236,16 +1584,16 @@
                 (p.balanceCents > 0 ? 'Le deben dinero' : (p.balanceCents < 0 ? 'Debe dinero' : 'Sin deudas')) +
               '</span></div>' +
             '</div></td>' +
-            '<td class="num" data-label="Regalos pagados">' + money(p.purchasesCents) + '</td>' +
-            '<td class="num" data-label="Transferencias netas">' + signedOrDash(transfersNet) + '</td>' +
+            '<td class="num" data-label="Regalos pagados">' + breakdownTrigger('gifts', p.name, money(p.purchasesCents), 'regalos pagados') + '</td>' +
+            '<td class="num" data-label="Transferencias netas">' + breakdownTrigger('transfers', p.name, signedOrDash(transfersNet), 'transferencias netas') + '</td>' +
             '<td class="num" data-label="Desembolso neto"><strong>' + money(p.netOutlayCents) + '</strong></td>' +
-            '<td class="num" data-label="Parte asignada">' + money(p.assignedCents) + '</td>' +
-            '<td class="num" data-label="Pendientes directas">' + signedOrDash(p.directAdjustmentCents) + '</td>' +
-            '<td class="num" data-label="Saldo final">' + balanceTag(p.balanceCents) + '</td>' +
+            '<td class="num" data-label="Parte asignada">' + breakdownTrigger('assigned', p.name, money(p.assignedCents), 'parte asignada') + '</td>' +
+            '<td class="num" data-label="Pendientes directas">' + breakdownTrigger('direct', p.name, signedOrDash(p.directAdjustmentCents), 'pendientes directas') + '</td>' +
+            '<td class="num" data-label="Saldo final">' + balanceTrigger(p) + '</td>' +
           '</tr>';
         }).join('') + '</tbody>' +
       '</table></div></div>' +
-      '<div class="table-footer"><span>Saldo positivo: le deben · Saldo negativo: debe pagar</span><span>Total a compensar <strong>' + money(totals.toSettleCents) + '</strong></span></div>' +
+      '<div class="table-footer"><span>Saldo positivo: le deben · Saldo negativo: debe pagar · Pulsa o pasa el cursor por una cifra para ver su desglose</span><span>Total a compensar <strong>' + money(totals.toSettleCents) + '</strong></span></div>' +
     '</section>';
 
     if (result.priorityCharges.length) {
@@ -2037,6 +2385,165 @@
   }
 
   /* ======================================================================
+     Popover de desglose de cifras
+     ====================================================================== */
+
+  function clearBreakdownHideTimer() {
+    if (breakdownState.hideTimer) {
+      window.clearTimeout(breakdownState.hideTimer);
+      breakdownState.hideTimer = null;
+    }
+  }
+
+  function findBreakdownPerson(name) {
+    var key = Engine.nameKey(name);
+    return result.people.find(function (p) { return Engine.nameKey(p.name) === key; }) || null;
+  }
+
+  function closeBreakdown() {
+    clearBreakdownHideTimer();
+    if (breakdownState.trigger) {
+      breakdownState.trigger.classList.remove('is-open');
+      breakdownState.trigger.setAttribute('aria-expanded', 'false');
+    }
+    breakdownState.trigger = null;
+    breakdownState.pinned = false;
+    if (breakdownPopover) {
+      breakdownPopover.classList.remove('is-open');
+      breakdownPopover.hidden = true;
+      breakdownPopover.innerHTML = '';
+    }
+  }
+
+  function positionBreakdown(trigger) {
+    if (!breakdownPopover || !trigger) return;
+    var vw = document.documentElement.clientWidth || window.innerWidth;
+    var vh = document.documentElement.clientHeight || window.innerHeight;
+    breakdownPopover.style.maxHeight = '';
+    if (vw <= 560) return;
+    var rect = trigger.getBoundingClientRect();
+    var margin = 10;
+    var gap = 8;
+    var naturalH = breakdownPopover.offsetHeight;
+    var spaceBelow = vh - rect.bottom - gap - margin;
+    var spaceAbove = rect.top - gap - margin;
+    var placeAbove = spaceBelow < naturalH && spaceAbove > spaceBelow;
+    var available = placeAbove ? spaceAbove : spaceBelow;
+    if (available < 120) available = vh - 2 * margin;
+    var popH = Math.min(naturalH, available);
+    breakdownPopover.style.maxHeight = Math.max(120, Math.floor(available)) + 'px';
+    var top = placeAbove ? rect.top - gap - popH : rect.bottom + gap;
+    top = Math.max(margin, Math.min(vh - margin - popH, top));
+    var popW = breakdownPopover.offsetWidth;
+    var left = rect.left + (rect.width / 2) - (popW / 2);
+    left = Math.max(margin, Math.min(vw - popW - margin, left));
+    breakdownPopover.style.left = Math.round(left) + 'px';
+    breakdownPopover.style.top = Math.round(top) + 'px';
+  }
+
+  function openBreakdown(trigger, pinned) {
+    if (!breakdownPopover || !trigger || !result) return;
+    var person = findBreakdownPerson(trigger.dataset.person);
+    var kind = trigger.dataset.kind;
+    if (!person || !BREAKDOWN_KIND_LABELS[kind]) return;
+    clearBreakdownHideTimer();
+    if (breakdownState.trigger && breakdownState.trigger !== trigger) {
+      breakdownState.trigger.classList.remove('is-open');
+      breakdownState.trigger.setAttribute('aria-expanded', 'false');
+    }
+    breakdownState.trigger = trigger;
+    breakdownState.pinned = Boolean(pinned);
+    breakdownPopover.innerHTML = breakdownContents(person, kind);
+    breakdownPopover.hidden = false;
+    breakdownPopover.style.left = '-9999px';
+    breakdownPopover.style.top = '-9999px';
+    breakdownPopover.style.maxHeight = '';
+    trigger.classList.add('is-open');
+    trigger.setAttribute('aria-expanded', 'true');
+    positionBreakdown(trigger);
+    breakdownPopover.classList.add('is-open');
+  }
+
+  function toggleBreakdown(trigger) {
+    if (breakdownState.trigger === trigger && breakdownState.pinned) {
+      closeBreakdown();
+      return;
+    }
+    openBreakdown(trigger, true);
+  }
+
+  function scheduleBreakdownClose() {
+    clearBreakdownHideTimer();
+    breakdownState.hideTimer = window.setTimeout(function () {
+      breakdownState.hideTimer = null;
+      if (!breakdownState.pinned) closeBreakdown();
+    }, 200);
+  }
+
+  function breakdownTriggerFrom(target) {
+    return target && target.closest ? target.closest('.breakdown-trigger') : null;
+  }
+
+  function breakdownPopoverFrom(target) {
+    return target && target.closest ? target.closest('#breakdown-popover') : null;
+  }
+
+  function handleBreakdownPointerOver(event) {
+    if (event.pointerType && event.pointerType !== 'mouse') return;
+    if (breakdownPopoverFrom(event.target)) {
+      clearBreakdownHideTimer();
+      return;
+    }
+    var trigger = breakdownTriggerFrom(event.target);
+    if (!trigger) return;
+    clearBreakdownHideTimer();
+    if (breakdownState.trigger !== trigger) openBreakdown(trigger, false);
+  }
+
+  function handleBreakdownPointerOut(event) {
+    if (!breakdownState.trigger) return;
+    if (event.pointerType && event.pointerType !== 'mouse') return;
+    var related = event.relatedTarget;
+    if (related && (breakdownPopoverFrom(related) || breakdownTriggerFrom(related))) return;
+    scheduleBreakdownClose();
+  }
+
+  function handleBreakdownFocusIn(event) {
+    var trigger = breakdownTriggerFrom(event.target);
+    if (!trigger) return;
+    if (breakdownState.trigger !== trigger) openBreakdown(trigger, false);
+  }
+
+  function handleBreakdownFocusOut(event) {
+    if (!breakdownState.trigger) return;
+    var related = event.relatedTarget;
+    if (related && (breakdownPopoverFrom(related) || breakdownTriggerFrom(related))) return;
+    scheduleBreakdownClose();
+  }
+
+  function handleBreakdownDocumentClick(event) {
+    if (!breakdownState.trigger) return;
+    if (breakdownPopoverFrom(event.target) || breakdownTriggerFrom(event.target)) return;
+    closeBreakdown();
+  }
+
+  function handleBreakdownKeyDown(event) {
+    if (event.key !== 'Escape' || !breakdownState.trigger) return;
+    var trigger = breakdownState.trigger;
+    closeBreakdown();
+    if (trigger && document.body.contains(trigger)) {
+      try { trigger.focus({ preventScroll: true }); } catch (error) { /* sin foco */ }
+    }
+  }
+
+  function handleBreakdownViewportChange() {
+    if (!breakdownState.trigger || !breakdownPopover || breakdownPopover.hidden) return;
+    var vw = document.documentElement.clientWidth || window.innerWidth;
+    if (vw <= 560) return;
+    positionBreakdown(breakdownState.trigger);
+  }
+
+  /* ======================================================================
      Eventos
      ====================================================================== */
 
@@ -2044,6 +2551,15 @@
     var target = event.target.closest ? event.target.closest('[data-action]') : null;
     if (!target) return;
     var action = target.dataset.action;
+    if (action === 'breakdown') {
+      event.preventDefault();
+      toggleBreakdown(target);
+      return;
+    }
+    if (action === 'close-breakdown') {
+      closeBreakdown();
+      return;
+    }
     if (action === 'nav') {
       event.preventDefault();
       setView(target.dataset.view);
@@ -2190,6 +2706,14 @@
     }
 
     document.addEventListener('click', handleClick);
+    document.addEventListener('click', handleBreakdownDocumentClick);
+    document.addEventListener('pointerover', handleBreakdownPointerOver);
+    document.addEventListener('pointerout', handleBreakdownPointerOut);
+    document.addEventListener('focusin', handleBreakdownFocusIn);
+    document.addEventListener('focusout', handleBreakdownFocusOut);
+    document.addEventListener('keydown', handleBreakdownKeyDown);
+    window.addEventListener('resize', handleBreakdownViewportChange);
+    window.addEventListener('scroll', handleBreakdownViewportChange, true);
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);

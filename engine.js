@@ -396,6 +396,163 @@
       }
     });
 
+    // 5b. Desgloses por persona para explicar cada columna de la liquidación.
+    // Cada lista suma exactamente la cifra correspondiente (regalos, transferencias,
+    // parte asignada y pendientes directas).
+    var giftBreakdown = new Map();
+    gifts.forEach(function (g) {
+      var key = nameKey(g.buyer);
+      if (!giftBreakdown.has(key)) giftBreakdown.set(key, []);
+      giftBreakdown.get(key).push({
+        id: g.id,
+        item: g.item,
+        bag: g.bag,
+        cents: g.amountCents,
+        rawCents: g.rawAmountCents,
+        returned: g.returned,
+        note: g.note
+      });
+    });
+
+    var transferBreakdown = new Map();
+    function transferBucket(name) {
+      var key = nameKey(name);
+      if (!transferBreakdown.has(key)) {
+        transferBreakdown.set(key, { entries: [], excluded: [] });
+      }
+      return transferBreakdown.get(key);
+    }
+    transfers.forEach(function (t) {
+      var bagHasSpend = (bagSpent.get(t.bag) || 0) > 0;
+      var giverKey = nameKey(t.giver);
+      var payeeKey = nameKey(t.payee);
+      if (t.paid && bagHasSpend) {
+        if (giverKey === payeeKey) {
+          transferBucket(t.giver).entries.push({
+            id: t.id, type: 'self', bag: t.bag, other: t.giver,
+            cents: t.cents, signedCents: 0, paid: true, note: t.note
+          });
+        } else {
+          transferBucket(t.giver).entries.push({
+            id: t.id, type: 'out', bag: t.bag, other: t.payee,
+            cents: t.cents, signedCents: t.cents, paid: true, note: t.note
+          });
+          transferBucket(t.payee).entries.push({
+            id: t.id, type: 'in', bag: t.bag, other: t.giver,
+            cents: t.cents, signedCents: -t.cents, paid: true, note: t.note
+          });
+        }
+        return;
+      }
+      var reason = t.paid
+        ? 'paid-without-gifts'
+        : (bagHasSpend ? 'pending-with-gifts' : 'pending-without-gifts');
+      var excluded = {
+        id: t.id, bag: t.bag, cents: t.cents, paid: t.paid,
+        reason: reason, note: t.note
+      };
+      if (giverKey === payeeKey) {
+        transferBucket(t.giver).excluded.push(Object.assign({ type: 'self', other: t.giver }, excluded));
+      } else {
+        transferBucket(t.giver).excluded.push(Object.assign({ type: 'out', other: t.payee }, excluded));
+        transferBucket(t.payee).excluded.push(Object.assign({ type: 'in', other: t.giver }, excluded));
+      }
+    });
+
+    var assignedBreakdown = new Map();
+    function addAssignedPart(name, part) {
+      var key = nameKey(name);
+      if (!assignedBreakdown.has(key)) assignedBreakdown.set(key, []);
+      assignedBreakdown.get(key).push(part);
+    }
+    bagInfo.forEach(function (info) {
+      if (info.spentCents <= 0) return;
+      info.contributors.forEach(function (c) {
+        if (c.cents !== 0) {
+          var part = {
+            type: c.origin === 'quota' ? 'quota' : 'direct',
+            bag: info.name,
+            cents: c.cents,
+            origin: c.origin
+          };
+          if (c.origin === 'quota') {
+            part.quotas = quotas.filter(function (q) {
+              return nameKey(q.giver) === nameKey(c.name) && nameKey(q.bag) === nameKey(info.name);
+            }).map(function (q) {
+              return { id: q.id, cents: q.cents, note: q.note };
+            });
+          } else {
+            var entry = directByPair.get(nameKey(info.name) + '||' + nameKey(c.name));
+            part.direct = {
+              gifts: gifts.filter(function (g) {
+                return !g.returned && g.amountCents > 0 &&
+                  nameKey(g.buyer) === nameKey(c.name) && nameKey(g.bag) === nameKey(info.name) &&
+                  nameKey(g.buyer) !== nameKey(g.bag);
+              }).map(function (g) {
+                return { id: g.id, item: g.item, cents: g.amountCents, note: g.note };
+              }),
+              transfersOut: transfers.filter(function (t) {
+                return nameKey(t.bag) === nameKey(info.name) && nameKey(t.giver) === nameKey(c.name) &&
+                  nameKey(t.giver) !== nameKey(t.bag);
+              }).map(function (t) {
+                return { id: t.id, other: t.payee, cents: t.cents, paid: t.paid, note: t.note };
+              }),
+              transfersIn: transfers.filter(function (t) {
+                return nameKey(t.bag) === nameKey(info.name) && nameKey(t.payee) === nameKey(c.name) &&
+                  nameKey(t.payee) !== nameKey(t.bag);
+              }).map(function (t) {
+                return { id: t.id, other: t.giver, cents: t.cents, paid: t.paid, note: t.note };
+              }),
+              giftsCents: entry ? entry.giftsCents : 0,
+              transfersOutCents: entry ? entry.transfersOutCents : 0,
+              transfersInCents: entry ? entry.transfersInCents : 0
+            };
+          }
+          addAssignedPart(c.name, part);
+        }
+        if (c.priorityChargeCents > 0) {
+          addAssignedPart(c.name, {
+            type: 'priorityCharge',
+            bag: info.name,
+            cents: c.priorityChargeCents
+          });
+        }
+      });
+      if (info.residualCents !== 0) {
+        addAssignedPart(info.name, {
+          type: 'ownBag',
+          bag: info.name,
+          cents: info.residualCents,
+          spentCents: info.spentCents,
+          budgetCents: info.budgetCents,
+          remainingCents: info.remainingCents
+        });
+      }
+      if (info.priorityChargeCents > 0) {
+        addAssignedPart(info.name, {
+          type: 'priorityBenefit',
+          bag: info.name,
+          cents: -info.priorityChargeCents,
+          chargeCents: info.priorityChargeCents,
+          payers: info.contributors.filter(function (c) { return c.priorityChargeCents > 0; })
+            .map(function (c) { return { name: c.name, cents: c.priorityChargeCents }; })
+        });
+      }
+    });
+
+    var directBreakdown = new Map();
+    function addDirectPart(name, part) {
+      var key = nameKey(name);
+      if (!directBreakdown.has(key)) directBreakdown.set(key, []);
+      directBreakdown.get(key).push(part);
+    }
+    directDebts.forEach(function (d) {
+      if (nameKey(d.from) === nameKey(d.to)) return; // se compensa consigo mismo
+      var base = { bag: d.bag, note: d.note, transferId: d.transferId };
+      addDirectPart(d.from, Object.assign({ type: 'owes', cents: -d.cents, other: d.to }, base));
+      addDirectPart(d.to, Object.assign({ type: 'owed', cents: d.cents, other: d.from }, base));
+    });
+
     // 6. Saldos finales por persona/bolsa.
     order.forEach(function (name) {
       var st = stats.get(name);
@@ -405,6 +562,7 @@
 
     var people = order.map(function (name) {
       var st = stats.get(name);
+      var key = nameKey(name);
       return {
         name: name,
         purchasesCents: st.purchasesCents,
@@ -422,7 +580,13 @@
           st.directAdjustmentCents !== 0 || st.balanceCents !== 0 ||
           st.pendingOutAllCents !== 0 || st.pendingInAllCents !== 0,
         receivesCents: Math.max(0, st.balanceCents),
-        paysCents: Math.max(0, -st.balanceCents)
+        paysCents: Math.max(0, -st.balanceCents),
+        breakdown: {
+          gifts: giftBreakdown.get(key) || [],
+          transfers: transferBreakdown.get(key) || { entries: [], excluded: [] },
+          assigned: assignedBreakdown.get(key) || [],
+          direct: directBreakdown.get(key) || []
+        }
       };
     });
 

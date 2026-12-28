@@ -510,4 +510,74 @@ test('Estado vacío no falla', () => {
   assert.deepEqual(r.settlement.payments, []);
 });
 
+test('Desglose de liquidación: cada columna suma exactamente sus componentes', () => {
+  const custom = {
+    entities: ['Ana', 'Luis', 'Beto', 'Carla'],
+    priorities: ['Ana', 'Luis'],
+    quotas: [
+      { id: 'q1', giver: 'Ana', bag: 'Beto', amount: 50 },
+      { id: 'q2', giver: 'Luis', bag: 'Beto', amount: 30 },
+      { id: 'q3', giver: 'Carla', bag: 'Beto', amount: 20 }
+    ],
+    gifts: [
+      { id: 'g1', bag: 'Beto', buyer: 'Ana', item: 'Regalo A', amount: 20, returned: false },
+      { id: 'g2', bag: 'Beto', buyer: 'Beto', item: 'Regalo B', amount: 70, returned: false },
+      { id: 'g3', bag: 'Beto', buyer: 'Ana', item: 'Devuelto', amount: 99, returned: true },
+      { id: 'g4', bag: 'Carla', buyer: 'Luis', item: 'Regalo C', amount: 40, returned: false }
+    ],
+    transfers: [
+      { id: 't1', bag: 'Carla', amount: 15, giver: 'Ana', payee: 'Luis', paid: false },
+      { id: 't2', bag: 'Carla', amount: 10, giver: 'Carla', payee: 'Ana', paid: true },
+      { id: 't3', bag: 'Beto', amount: 25, giver: 'Luis', payee: 'Ana', paid: true },
+      { id: 't4', bag: 'Beto', amount: 12, giver: 'Carla', payee: 'Ana', paid: false }
+    ]
+  };
+  [seed, custom].forEach((state) => {
+    const r = engine.compute(state);
+    r.people.forEach((p) => {
+      const giftsSum = p.breakdown.gifts.filter((g) => !g.returned)
+        .reduce((acc, g) => acc + g.cents, 0);
+      near(giftsSum, p.purchasesCents, p.name + ': regalos');
+      const transfersSum = p.breakdown.transfers.entries
+        .reduce((acc, entry) => acc + entry.signedCents, 0);
+      near(transfersSum, p.netOutlayCents - p.purchasesCents, p.name + ': transferencias netas');
+      const assignedSum = p.breakdown.assigned.reduce((acc, part) => acc + part.cents, 0);
+      near(assignedSum, p.assignedCents, p.name + ': parte asignada');
+      const directSum = p.breakdown.direct.reduce((acc, part) => acc + part.cents, 0);
+      near(directSum, p.directAdjustmentCents, p.name + ': pendientes directas');
+    });
+  });
+});
+
+test('Datos de ejemplo: desglose de regalos, transferencias y parte asignada', () => {
+  const r = engine.compute(seed);
+  const nene = person(r, 'Nene');
+  const neneGifts = nene.breakdown.gifts.filter((g) => !g.returned);
+  near(neneGifts.length, 8);
+  near(engine.fromCents(neneGifts.reduce((acc, g) => acc + g.cents, 0)), 882.6);
+  assert.equal(nene.breakdown.gifts.some((g) => g.returned && g.item === 'Tenis'), true);
+  assert.deepEqual(
+    Object.fromEntries(nene.breakdown.assigned.map((part) => [
+      part.type === 'priorityCharge' ? part.type + ':' + part.bag : part.type + ':' + part.bag,
+      engine.fromCents(part.cents)
+    ])),
+    {
+      'quota:Tata': 37.5,
+      'priorityCharge:Tata': 2.5,
+      'quota:Vero': 37.5,
+      'ownBag:Nene': 2.6
+    }
+  );
+  const tata = person(r, 'Tata');
+  const tataDirect = tata.breakdown.direct.map((part) => [part.type, part.other, part.bag, engine.fromCents(part.cents)]);
+  assert.deepEqual(tataDirect, [
+    ['owes', 'Vero', 'Erik/Elia', -25],
+    ['owed', 'Nene', 'Vera/Paula', 20],
+    ['owed', 'Vero', 'Vera/Paula', 20]
+  ]);
+  const mama = person(r, 'Mamá');
+  near(mama.breakdown.transfers.entries.reduce((acc, entry) => acc + entry.signedCents, 0), 12000);
+  near(mama.breakdown.transfers.excluded.length, 3);
+});
+
 console.log('\n' + passed + ' pruebas superadas.');

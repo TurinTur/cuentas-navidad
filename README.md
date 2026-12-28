@@ -3,6 +3,7 @@
 Aplicación web para llevar las cuentas del **fondo familiar de regalos de Navidad**: quién aporta a cada bolsa, quién compra los regalos, qué transferencias hay pendientes y cuánto tiene que pagar o recibir cada persona para dejarlo todo cuadrado.
 
 👉 **Aplicación publicada:** [https://turintur.github.io/cuentas-navidad/](https://turintur.github.io/cuentas-navidad/)
+📦 **Código:** [github.com/TurinTur/cuentas-navidad](https://github.com/TurinTur/cuentas-navidad)
 
 Es una web **100 % estática**: no tiene backend, no necesita registro y no envía tus datos a ningún servidor. Todo se guarda en el navegador (`localStorage`) y puedes exportar o importar una copia en JSON.
 
@@ -16,7 +17,7 @@ Es una web **100 % estática**: no tiene backend, no necesita registro y no env�
 - **Transferencias**: dinero que pasa de una persona a otra indicando a qué bolsa corresponde; se puede marcar cada una como pagada o pendiente.
 - **Ordenación dinámica**: en las tablas de **Cuotas**, **Regalos** y **Transferencias**, pulsa una cabecera para ordenar de forma ascendente; vuelve a pulsarla para invertir el orden. Al cambiar de columna se empieza de nuevo en ascendente.
 - **Prioridad**: en **Datos** puedes marcar qué personas tienen prioridad (por defecto, Nene, Tata y Vero). Si una bolsa con regalos gasta menos que su presupuesto, los aportadores con prioridad pagan al beneficiario la diferencia no gastada en proporción a lo aportado.
-- **Liquidación**: saldos por persona, deudas directas pendientes, ajustes por prioridad y propuesta de pagos compensados para cerrar las cuentas.
+- **Liquidación**: saldos por persona, deudas directas pendientes, ajustes por prioridad y propuesta de pagos compensados para cerrar las cuentas. Al pasar el cursor o pulsar sobre las cifras de la tabla (regalos pagados, transferencias netas, parte asignada, pendientes directas y saldo final) se abre un desglose con las partidas que las componen.
 - **Datos**: exportar/importar JSON, restaurar los datos de ejemplo, vaciar movimientos, gestionar personas y bolsas (añadir, renombrar, eliminar, marcar prioridad) y consultar las reglas de cálculo.
 
 La interfaz está en español, es responsive y funciona sin instalar nada.
@@ -29,7 +30,7 @@ La interfaz está en español, es responsive y funciona sin instalar nada.
 2. **Cuotas**: añade quién se compromete a poner dinero en la bolsa de quién. Por ejemplo, «Mamá aporta 60 € a la bolsa de Nene». Pulsa las cabeceras para ordenar por aportador, bolsa, importe o notas.
 3. **Regalos**: apunta cada regalo con su destinatario (la bolsa que lo recibe), quién lo compra y su importe. Si algo se devuelve, márcalo como **Regalo devuelto**: queda en la lista como historial, pero no suma ni resta. Puedes buscar, filtrar por comprador y ordenar por cualquiera de sus columnas.
 4. **Transferencias**: registra los movimientos de dinero entre personas. Indica la bolsa a la que corresponden (`Persona-regalo`), quién paga (`Aportador`), quién recibe (`Debe a`) y si ya está pagada. También se pueden ordenar por cabecera.
-5. **Liquidación**: consulta quién debe pagar a quién y cuánto. Si hay ajustes por prioridad, aparecen desglosados bajo la tabla de saldos. Puedes copiar el resumen para pegarlo en el grupo de la familia.
+5. **Liquidación**: consulta quién debe pagar a quién y cuánto. En la tabla **De dónde sale cada saldo**, pasa el cursor o pulsa sobre cualquier cifra (excepto *Desembolso neto*, que es la suma directa de las dos anteriores) para ver su desglose: qué regalos componen los regalos pagados, qué transferencias entran en el neto, cómo se reparte la parte asignada, qué deudas directas quedan pendientes y de dónde sale el saldo final. El desglose se fija con clic y se cierra con `Escape`, con el botón de cerrar o pulsando fuera. Si hay ajustes por prioridad, aparecen desglosados bajo la tabla de saldos. Puedes copiar el resumen para pegarlo en el grupo de la familia.
 6. **Datos**: marca o desmarca la casilla **Prioridad** de cada persona y consulta las reglas de cálculo. Exporta una copia antes de cambiar de dispositivo o de limpiar el navegador.
 
 ### Conceptos
@@ -185,7 +186,7 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ├── favicon.svg         # Icono de la página
 ├── .nojekyll           # Evita el procesado de Jekyll en GitHub Pages
 ├── tests/
-│   └── engine.test.js  # 26 pruebas del motor con Node
+│   └── engine.test.js  # 28 pruebas del motor con Node
 ├── package.json        # Scripts de pruebas y servidor local (sin dependencias)
 └── README.md
 ```
@@ -199,7 +200,7 @@ No hay paso de compilación ni dependencias externas de JavaScript. Las tipograf
 Requisitos: un navegador moderno y, opcionalmente, Node.js para ejecutar las pruebas.
 
 ```bash
-# Ejecutar las 26 pruebas del motor de cálculo
+# Ejecutar las 28 pruebas del motor de cálculo
 npm test
 # o directamente
 node tests/engine.test.js
