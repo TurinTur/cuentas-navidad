@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const engine = require('../engine.js');
-const seed = require('../seed.js');
+const seedPayload = require('../seed.json');
+const seed = seedPayload.data || seedPayload;
 
 let passed = 0;
 
@@ -32,19 +33,28 @@ function paymentPairs(result) {
   return result.settlement.payments.map((p) => [p.from, p.to, engine.fromCents(p.cents)]);
 }
 
+test('seed.json usa el formato de exportación', () => {
+  assert.equal(seedPayload.app, 'cuentas-navidad');
+  assert.equal(seedPayload.version, 1);
+  assert.equal(seedPayload.data, seed);
+  ['entities', 'quotas', 'gifts', 'transfers'].forEach((key) => {
+    assert.ok(Array.isArray(seed[key]), key);
+  });
+});
+
 test('Datos de ejemplo: totales generales', () => {
   const r = engine.compute(seed);
-  near(engine.fromCents(r.totals.budgetCents), 1325);
-  near(engine.fromCents(r.totals.spentCents), 1062.6);
-  near(engine.fromCents(r.totals.remainingCents), 262.4);
-  near(engine.fromCents(r.totals.quotasCents), 1325);
-  near(r.totals.quotasCount, 17);
+  near(engine.fromCents(r.totals.budgetCents), 1434.8);
+  near(engine.fromCents(r.totals.spentCents), 1172.84);
+  near(engine.fromCents(r.totals.remainingCents), 261.96);
+  near(engine.fromCents(r.totals.quotasCents), 1434.8);
+  near(r.totals.quotasCount, 20);
   near(engine.fromCents(r.totals.transfersPaidCents), 975);
-  near(engine.fromCents(r.totals.transfersPendingCents), 65);
+  near(engine.fromCents(r.totals.transfersPendingCents), 75);
   near(engine.fromCents(r.totals.priorityChargesCents), 5);
-  near(engine.fromCents(r.totals.toSettleCents), 31.5);
+  near(engine.fromCents(r.totals.toSettleCents), 11.54);
   near(r.totals.returnedGifts, 1);
-  near(r.totals.giftsCount, 15);
+  near(r.totals.giftsCount, 17);
   near(r.totals.transfersCount, 11);
 });
 
@@ -70,18 +80,23 @@ test('Datos de ejemplo: cuotas de todas las bolsas', () => {
   // Angel y Francis.
   expectedQuota('Mamá', 'Angel', 40);
   expectedQuota('Vero', 'Francis', 660);
-  // 3 de Mamá a los hermanos + 6 entre hermanos + 3 Erik/Elia + 3 Vera/Paula + 1 Angel + 1 Francis.
-  near(seed.quotas.length, 17);
-  near(seed.quotas.reduce((acc, q) => acc + engine.toCents(q.amount), 0), 132500);
+  // Mamá: 36,60 de cada hermano.
+  expectedQuota('Tata', 'Mamá', 36.6);
+  expectedQuota('Nene', 'Mamá', 36.6);
+  expectedQuota('Vero', 'Mamá', 36.6);
+  // 3 de Mamá a los hermanos + 6 entre hermanos + 3 Erik/Elia + 3 Vera/Paula + 1 Angel + 1 Francis + 3 a Mamá.
+  near(seed.quotas.length, 20);
+  near(seed.quotas.reduce((acc, q) => acc + engine.toCents(q.amount), 0), 143480);
   assert.equal(seed.entities.some((e) => engine.nameKey(e) === 'ninos de tata'), false);
   assert.equal(seed.quotas.some((q) => engine.nameKey(q.bag) === 'ninos de tata'), false);
-  assert.deepEqual(seed.priorities, ['Nene', 'Tata', 'Vero']);
+  assert.deepEqual(seed.priorities, ['Tata', 'Nene', 'Vero']);
   near(seed.gifts.find((g) => g.id === 'g12').amount, 17);
 });
 
 test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
   const r = engine.compute(seed);
   const expected = {
+    Mamá: [109.8, 110.24, -0.44],
     Nene: [135, 137.6, -2.6],
     Tata: [135, 130, 5],
     Vero: [135, 135, 0],
@@ -97,7 +112,7 @@ test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
     near(engine.fromCents(b.remainingCents), values[2], name + ' restante');
   });
   assert.equal(r.bagRows.some((b) => b.name === 'Niños de tata'), false);
-  near(r.bagRows.filter((b) => b.active).length, 7);
+  near(r.bagRows.filter((b) => b.active).length, 8);
   const erik = bag(r, 'Erik/Elia');
   assert.deepEqual(Object.fromEntries(erik.contributors.map((c) => [c.name, engine.fromCents(c.cents)])),
     { Mamá: 50, Nene: 25, Tata: 25 });
@@ -105,22 +120,24 @@ test('Datos de ejemplo: presupuesto, gasto y restante por bolsa', () => {
   assert.deepEqual(Object.fromEntries(vera.contributors.map((c) => [c.name, engine.fromCents(c.cents)])),
     { Mamá: 80, Nene: 20, Vero: 20 });
   const mama = bag(r, 'Mamá');
-  near(mama.active, false);
+  near(mama.active, true);
+  assert.deepEqual(Object.fromEntries(mama.contributors.map((c) => [c.name, engine.fromCents(c.cents)])),
+    { Nene: 36.6, Tata: 36.6, Vero: 36.6 });
 });
 
 test('Datos de ejemplo: gasto por comprador', () => {
   const r = engine.compute(seed);
   const buyers = Object.fromEntries(r.buyers.map((b) => [b.name, engine.fromCents(b.purchasesCents)]));
-  assert.deepEqual(buyers, { Nene: 882.6, Vero: 69, Tata: 51, 'Mamá': 60 });
+  assert.deepEqual(buyers, { Nene: 882.6, Vero: 149, Tata: 81.24, 'Mamá': 60 });
 });
 
 test('Datos de ejemplo: saldos y liquidación neta', () => {
   const r = engine.compute(seed);
   const balances = Object.fromEntries(r.people.filter((p) => p.balanceCents !== 0)
     .map((p) => [p.name, engine.fromCents(p.balanceCents)]));
-  assert.deepEqual(balances, { Tata: 1, Nene: 30.5, Vero: -31.5 });
-  near(engine.fromCents(r.totals.toSettleCents), 31.5);
-  assert.deepEqual(paymentPairs(r), [['Vero', 'Nene', 30.5], ['Vero', 'Tata', 1]]);
+  assert.deepEqual(balances, { 'Mamá': -0.44, Tata: 4.64, Nene: -11.1, Vero: 6.9 });
+  near(engine.fromCents(r.totals.toSettleCents), 11.54);
+  assert.deepEqual(paymentPairs(r), [['Nene', 'Vero', 6.9], ['Nene', 'Tata', 4.2], ['Mamá', 'Tata', 0.44]]);
 });
 
 test('Datos de ejemplo: prioridad de Nene, Tata y Vero sobre el sobrante de Tata', () => {
@@ -292,8 +309,8 @@ test('Datos de ejemplo: deudas directas pendientes', () => {
   const debts = r.directDebts.map((d) => [d.from, d.to, d.bag, engine.fromCents(d.cents)]);
   assert.deepEqual(debts, [
     ['Tata', 'Vero', 'Erik/Elia', 25],
-    ['Nene', 'Tata', 'Vera/Paula', 20],
-    ['Vero', 'Tata', 'Vera/Paula', 20]
+    ['Nene', 'Tata', 'Vera/Paula', 25],
+    ['Vero', 'Tata', 'Vera/Paula', 25]
   ]);
 });
 
@@ -301,23 +318,23 @@ test('Datos de ejemplo: cuotas, desembolsos y saldos de los hermanos', () => {
   const r = engine.compute(seed);
   const nene = person(r, 'Nene');
   near(engine.fromCents(nene.netOutlayCents), 130.6);
-  near(engine.fromCents(nene.assignedCents), 80.1);
-  near(engine.fromCents(nene.directAdjustmentCents), -20);
-  near(engine.fromCents(nene.balanceCents), 30.5);
+  near(engine.fromCents(nene.assignedCents), 116.7);
+  near(engine.fromCents(nene.directAdjustmentCents), -25);
+  near(engine.fromCents(nene.balanceCents), -11.1);
   const tata = person(r, 'Tata');
-  near(engine.fromCents(tata.netOutlayCents), 51);
-  near(engine.fromCents(tata.assignedCents), 65);
-  near(engine.fromCents(tata.directAdjustmentCents), 15);
-  near(engine.fromCents(tata.balanceCents), 1);
+  near(engine.fromCents(tata.netOutlayCents), 81.24);
+  near(engine.fromCents(tata.assignedCents), 101.6);
+  near(engine.fromCents(tata.directAdjustmentCents), 25);
+  near(engine.fromCents(tata.balanceCents), 4.64);
   const vero = person(r, 'Vero');
-  near(engine.fromCents(vero.netOutlayCents), 701);
-  near(engine.fromCents(vero.assignedCents), 737.5);
-  near(engine.fromCents(vero.directAdjustmentCents), 5);
-  near(engine.fromCents(vero.balanceCents), -31.5);
+  near(engine.fromCents(vero.netOutlayCents), 781);
+  near(engine.fromCents(vero.assignedCents), 774.1);
+  near(engine.fromCents(vero.directAdjustmentCents), 0);
+  near(engine.fromCents(vero.balanceCents), 6.9);
   const mama = person(r, 'Mamá');
   near(engine.fromCents(mama.netOutlayCents), 180);
-  near(engine.fromCents(mama.assignedCents), 180);
-  near(engine.fromCents(mama.balanceCents), 0);
+  near(engine.fromCents(mama.assignedCents), 180.44);
+  near(engine.fromCents(mama.balanceCents), -0.44);
 });
 
 test('Regalo devuelto no cuenta en totales ni presupuesto', () => {
@@ -562,6 +579,7 @@ test('Datos de ejemplo: desglose de regalos, transferencias y parte asignada', (
       engine.fromCents(part.cents)
     ])),
     {
+      'quota:Mamá': 36.6,
       'quota:Tata': 37.5,
       'priorityCharge:Tata': 2.5,
       'quota:Vero': 37.5,
@@ -572,8 +590,8 @@ test('Datos de ejemplo: desglose de regalos, transferencias y parte asignada', (
   const tataDirect = tata.breakdown.direct.map((part) => [part.type, part.other, part.bag, engine.fromCents(part.cents)]);
   assert.deepEqual(tataDirect, [
     ['owes', 'Vero', 'Erik/Elia', -25],
-    ['owed', 'Nene', 'Vera/Paula', 20],
-    ['owed', 'Vero', 'Vera/Paula', 20]
+    ['owed', 'Nene', 'Vera/Paula', 25],
+    ['owed', 'Vero', 'Vera/Paula', 25]
   ]);
   const mama = person(r, 'Mamá');
   near(mama.breakdown.transfers.entries.reduce((acc, entry) => acc + entry.signedCents, 0), 12000);

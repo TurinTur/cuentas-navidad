@@ -96,9 +96,10 @@ La suma de todos los saldos es siempre cero. Para cerrar las cuentas, la app emp
 
 ### Ejemplo con los datos precargados
 
-La aplicación arranca con el ejemplo de la hoja familiar original (hoja 2026, con el Rizador a 17,00 €). Sirve para comprobar que todo funciona. Las 17 cuotas definen el presupuesto de cada bolsa:
+La aplicación arranca con el ejemplo guardado en `seed.json` (hoja familiar 2026, con el Rizador a 17,00 €). Sirve para comprobar que todo funciona. Las 20 cuotas definen el presupuesto de cada bolsa:
 
 - **Hermanos**: Nene, Tata y Vero reciben 135,00 € cada uno (60,00 € de Mamá y 37,50 € de cada uno de los otros dos hermanos).
+- **Mamá**: 109,80 € (36,60 € de Tata, 36,60 € de Nene y 36,60 € de Vero).
 - **Erik/Elia**: 100,00 € (25,00 € de Tata, 25,00 € de Nene y 50,00 € de Mamá).
 - **Vera/Paula** (la antigua «Niños de tata» es la misma entidad): 120,00 € (20,00 € de Nene, 20,00 € de Vero y 80,00 € de Mamá).
 - **Angel**: 40,00 € de Mamá y **Francis**: 660,00 € de Vero.
@@ -107,19 +108,20 @@ Las transferencias de la hoja original registran los pagos (totales o pendientes
 
 | Concepto | Importe |
 | --- | ---: |
-| Presupuesto total | 1325,00 € |
-| Gastado en regalos | 1062,60 € |
-| Restante por gastar | 262,40 € |
-| Total en cuotas (17 cuotas) | 1325,00 € |
+| Presupuesto total | 1434,80 € |
+| Gastado en regalos | 1172,84 € |
+| Restante por gastar | 261,96 € |
+| Total en cuotas (20 cuotas) | 1434,80 € |
 | Transferencias pagadas | 975,00 € |
-| Transferencias pendientes | 65,00 € |
+| Transferencias pendientes | 75,00 € |
 | Cargos por prioridad | 5,00 € |
-| Total a liquidar | 31,50 € |
+| Total a liquidar | 11,54 € |
 
 **Presupuesto, gasto y restante por bolsa**
 
 | Bolsa | Presupuesto | Gastado | Restante |
 | --- | ---: | ---: | ---: |
+| Mamá | 109,80 € | 110,24 € | −0,44 € |
 | Nene | 135,00 € | 137,60 € | −2,60 € |
 | Tata | 135,00 € | 130,00 € | 5,00 € |
 | Vero | 135,00 € | 135,00 € | 0,00 € |
@@ -128,21 +130,19 @@ Las transferencias de la hoja original registran los pagos (totales o pendientes
 | Vera/Paula | 120,00 € | 0,00 € | 120,00 € |
 | Angel | 40,00 € | 0,00 € | 40,00 € |
 
-Mamá no tiene bolsa propia con presupuesto ni gasto.
-
 **Saldos por persona**
 
 | Persona | Desembolso neto | Parte asignada | Deudas directas netas | Saldo |
 | --- | ---: | ---: | ---: | ---: |
-| Nene | 130,60 € | 80,10 € | −20,00 € | **+30,50 €** |
-| Tata | 51,00 € | 65,00 € | +15,00 € | **+1,00 €** |
-| Vero | 701,00 € | 737,50 € | +5,00 € | **−31,50 €** |
-| Mamá | 180,00 € | 180,00 € | 0,00 € | **0,00 €** |
+| Nene | 130,60 € | 116,70 € | −25,00 € | **−11,10 €** |
+| Tata | 81,24 € | 101,60 € | +25,00 € | **+4,64 €** |
+| Vero | 781,00 € | 774,10 € | 0,00 € | **+6,90 €** |
+| Mamá | 180,00 € | 180,44 € | 0,00 € | **−0,44 €** |
 
 - **Cargos por prioridad**: la bolsa de Tata gasta 130,00 € de 135,00 €, así que sobran 5,00 €. Nene y Vero tienen prioridad y aportaron 37,50 € cada uno a esa bolsa, por lo que le pagan 2,50 € cada uno (5,00 € en total). Mamá no paga porque no tiene prioridad y Tata no se paga a sí misma.
-- **Parte asignada**: Nene 80,10 € (37,50 € a Tata + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 65,00 € (37,50 € a Nene + 37,50 € a Vero − 10,00 € de su propia bolsa: 5,00 € de sobrante que recibe y 5,00 € de los cargos de prioridad); Vero 737,50 € (37,50 € a Nene + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Tata + 660,00 € del regalo de Francis); Mamá 180,00 € (60,00 € a cada hermano). Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel) solo suman presupuesto disponible y todavía no son parte asignada.
-- **Pagos propuestos**: `Vero → Nene: 30,50 €` y `Vero → Tata: 1,00 €` (31,50 € en total).
-- **Deudas directas pendientes** (bolsas sin regalos): `Tata → Vero: 25,00 €` (Erik/Elia), `Nene → Tata: 20,00 €` (Vera/Paula) y `Vero → Tata: 20,00 €` (Vera/Paula).
+- **Parte asignada**: Nene 116,70 € (36,60 € a Mamá + 37,50 € a Tata + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Vero + 2,60 € de exceso en su bolsa); Tata 101,60 € (37,50 € a Nene + 37,50 € a Vero + 36,60 € a Mamá − 10,00 € de su propia bolsa: 5,00 € de sobrante que recibe y 5,00 € de los cargos de prioridad); Vero 774,10 € (37,50 € a Nene + 2,50 € de prioridad sobre la bolsa de Tata + 37,50 € a Tata + 660,00 € del regalo de Francis + 36,60 € a Mamá); Mamá 180,44 € (60,00 € a cada hermano + 0,44 € de exceso en su bolsa). Las cuotas de bolsas que aún no tienen regalos (Erik/Elia, Vera/Paula y Angel) solo suman presupuesto disponible y todavía no son parte asignada.
+- **Pagos propuestos**: `Nene → Vero: 6,90 €`, `Nene → Tata: 4,20 €` y `Mamá → Tata: 0,44 €` (11,54 € en total).
+- **Deudas directas pendientes** (bolsas sin regalos): `Tata → Vero: 25,00 €` (Erik/Elia), `Nene → Tata: 25,00 €` (Vera/Paula) y `Vero → Tata: 25,00 €` (Vera/Paula).
 
 ---
 
@@ -170,6 +170,11 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ```
 
 - **Importar JSON** acepta tanto ese envoltorio como un estado directo (`entities`, `quotas`, `gifts`, `transfers`) y pide confirmación antes de sustituir los datos actuales. Si el archivo no trae `priorities`, se aplican las prioridades por defecto (Nene, Tata y Vero) a los nombres que existan en el archivo.
+- **Actualizar los datos de ejemplo (`seed.json`)**: los datos precargados y los que restaura **Restaurar ejemplo** se leen de `seed.json`, en la raíz del repositorio, con el mismo formato que la exportación. Para actualizarlos:
+  1. Ajusta los datos en la web y pulsa **Exportar JSON**.
+  2. Sube ese archivo al repositorio con el nombre `seed.json`, sustituyendo el existente (o cópialo en la raíz del proyecto con ese nombre).
+  3. Haz commit y publica los cambios. Al recargar, ese archivo será el ejemplo por defecto y el que restaure **Restaurar ejemplo**.
+  Los navegadores que ya tengan datos propios guardados en `localStorage` no se sobrescriben solos: para cargar el ejemplo nuevo en ese navegador, pulsa **Restaurar ejemplo**.
 - Para compartir las cuentas con otra persona: exporta el JSON, envíaselo y que lo importe desde **Datos**.
 
 ---
@@ -182,11 +187,11 @@ Mamá no tiene bolsa propia con presupuesto ni gasto.
 ├── styles.css          # Estilos (diseño responsive, componentes, modales y animaciones)
 ├── app.js              # Interfaz: vistas, formularios, eventos, persistencia e import/export
 ├── engine.js           # Motor de cálculo (API global CuentasEngine y export CommonJS)
-├── seed.js             # Datos de ejemplo precargados
+├── seed.json           # Datos de ejemplo precargados (formato de exportación)
 ├── favicon.svg         # Icono de la página
 ├── .nojekyll           # Evita el procesado de Jekyll en GitHub Pages
 ├── tests/
-│   └── engine.test.js  # 28 pruebas del motor con Node
+│   └── engine.test.js  # 29 pruebas del motor con Node
 ├── package.json        # Scripts de pruebas y servidor local (sin dependencias)
 └── README.md
 ```
@@ -200,7 +205,7 @@ No hay paso de compilación ni dependencias externas de JavaScript. Las tipograf
 Requisitos: un navegador moderno y, opcionalmente, Node.js para ejecutar las pruebas.
 
 ```bash
-# Ejecutar las 28 pruebas del motor de cálculo
+# Ejecutar las 29 pruebas del motor de cálculo
 npm test
 # o directamente
 node tests/engine.test.js
@@ -210,7 +215,7 @@ npm start
 # y abrir http://127.0.0.1:4173/
 ```
 
-`npm start` usa `python -m http.server`; también puedes usar `npx serve .` o abrir `index.html` directamente en el navegador.
+`npm start` usa `python -m http.server`; también puedes usar `npx serve .`. Hace falta servir la web por HTTP: si abres `index.html` directamente con `file://`, el navegador no permite leer `seed.json`.
 
 ### Interfaz y persistencia
 

@@ -3,7 +3,7 @@
   'use strict';
 
   var Engine = window.CuentasEngine;
-  var SEED = window.SEED_DATA;
+  var SEED = null;
   var STORAGE_KEY = 'cuentas-navidad:v1';
   // Cuotas de ejemplos anteriores para actualizarlos sin perder datos guardados.
   var LEGACY_EXAMPLE_QUOTAS = [
@@ -76,8 +76,8 @@
     }
   };
 
-  var state = loadState();
-  var result = Engine.compute(state);
+  var state = null;
+  var result = null;
   var modalSubmit = null;
   var saveTimer = null;
   var lastRenderedView = null;
@@ -378,7 +378,7 @@
     if (Array.isArray(raw.priorities) || Array.isArray(raw.priority)) return raw;
     var keys = {};
     rawEntityNames(raw).forEach(function (name) { keys[Engine.nameKey(name)] = true; });
-    var defaults = (Array.isArray(SEED.priorities) ? SEED.priorities : []).filter(function (name) {
+    var defaults = (SEED && Array.isArray(SEED.priorities) ? SEED.priorities : []).filter(function (name) {
       return keys[Engine.nameKey(name)];
     });
     return Object.assign({}, raw, { priorities: defaults });
@@ -411,6 +411,31 @@
       if (updatedGift) next = Object.assign({}, next, { gifts: gifts });
     }
     return withDefaultPriorities(next);
+  }
+
+  function extractStateData(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    var data = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+      ? parsed.data
+      : parsed;
+    var looksValid = ['entities', 'quotas', 'gifts', 'transfers'].some(function (key) {
+      return Array.isArray(data[key]);
+    });
+    return looksValid ? data : null;
+  }
+
+  function loadSeed() {
+    if (typeof window.fetch !== 'function') {
+      return Promise.reject(new Error('Este navegador no admite fetch para cargar seed.json'));
+    }
+    return window.fetch('seed.json', { cache: 'no-cache' }).then(function (response) {
+      if (!response.ok) throw new Error('No se pudo cargar seed.json (HTTP ' + response.status + ')');
+      return response.json();
+    }).then(function (parsed) {
+      var data = extractStateData(parsed);
+      if (!data) throw new Error('seed.json no tiene el formato de una copia de Cuentas de Navidad');
+      return normalizeState(data);
+    });
   }
 
   function loadState() {
@@ -2265,10 +2290,8 @@
         toast('No se pudo importar: el archivo no contiene JSON válido.', 'error');
         return;
       }
-      var data = parsed && parsed.data ? parsed.data : parsed;
-      var looksValid = data && typeof data === 'object' && !Array.isArray(data) &&
-        ['entities', 'quotas', 'gifts', 'transfers'].some(function (key) { return Array.isArray(data[key]); });
-      if (!looksValid) {
+      var data = extractStateData(parsed);
+      if (!data) {
         toast('No se pudo importar: el archivo no tiene el formato de una copia de Cuentas de Navidad.', 'error');
         return;
       }
@@ -2729,5 +2752,25 @@
     render();
   }
 
-  init();
+  function showLoadError(error) {
+    if (window.console && console.error) console.error('No se pudieron cargar los datos de ejemplo:', error);
+    if (!app) return;
+    app.innerHTML = emptyState(
+      'info',
+      'No se pudieron cargar los datos de ejemplo',
+      'La aplicación necesita leer <code>seed.json</code>. Si has abierto <code>index.html</code> directamente desde el disco, inicia un servidor local (por ejemplo, <code>npm start</code>) o usa la versión publicada.',
+      ''
+    );
+  }
+
+  function boot() {
+    loadSeed().then(function (seed) {
+      SEED = seed;
+      state = loadState();
+      result = Engine.compute(state);
+      init();
+    }).catch(showLoadError);
+  }
+
+  boot();
 })();
